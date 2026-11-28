@@ -39,9 +39,11 @@ module.exports=({client,cfg,db})=>{
  const uniqueEntries=i=>entries(i);
  const find=(g,d)=>all.find(e=>e.gameKey===g&&e.divisionKey===d);
  const key=e=>e.gameKey+':'+e.divisionKey;
+ const memberRank=(m,e)=>m.roles.cache.has(e.d.captainRoleId)?'Captain':m.roles.cache.has(e.d.officerRoleId)?'Officer':'Member';
+ const rankOrder={Captain:0,Officer:1,Member:2};
  const divisionMembers=async(i,e)=>{
    await ensureRoster(i.guild);
-   return [...i.guild.members.cache.values()].filter(m=>!m.user.bot&&m.roles.cache.has(e.d.divisionRoleId)).sort((a,b)=>a.displayName.localeCompare(b.displayName));
+   return [...i.guild.members.cache.values()].filter(m=>!m.user.bot&&m.roles.cache.has(e.d.divisionRoleId)).sort((a,b)=>rankOrder[memberRank(a,e)]-rankOrder[memberRank(b,e)]||a.displayName.localeCompare(b.displayName));
  };
  const nav=(e,page,total)=>new ActionRowBuilder().addComponents(
    new ButtonBuilder().setCustomId('mg:page:'+key(e)+':'+Math.max(0,page-1)+':prev').setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
@@ -56,7 +58,7 @@ module.exports=({client,cfg,db})=>{
    const missing=members.filter(m=>!roblox(i.guild.id,e,m.id)).length;
    const lines=shown.map((m,j)=>{
      const username=roblox(i.guild.id,e,m.id);
-     return '**'+String(page*PAGE+j+1).padStart(2,'0')+'.** <@'+m.id+'>  ·  '+(username?String.fromCharCode(96)+username+String.fromCharCode(96):'*Roblox not set*')+'  ·  '+(timezone(i.guild.id,e,m.id)||'GMT ?');
+     return '**'+String(page*PAGE+j+1).padStart(2,'0')+'.** <@'+m.id+'>  ·  **'+memberRank(m,e)+'**  ·  '+(username?String.fromCharCode(96)+username+String.fromCharCode(96):'*Roblox not set*')+'  ·  '+(timezone(i.guild.id,e,m.id)||'GMT ?');
    });
    const embed=new EmbedBuilder()
      .setColor(0x9872e7)
@@ -65,6 +67,7 @@ module.exports=({client,cfg,db})=>{
      .setDescription('**'+e.g.name+'**'+String.fromCharCode(10,10)+(lines.length?lines.join(String.fromCharCode(10)):'*No members found with this division role.*'))
      .addFields(
        {name:'Members',value:String(members.length),inline:true},
+       {name:'Staff',value:members.filter(m=>memberRank(m,e)==='Captain').length+' Captain(s) • '+members.filter(m=>memberRank(m,e)==='Officer').length+' Officer(s)',inline:true},
        {name:'Roblox missing',value:String(missing),inline:true},
        {name:'Page',value:(page+1)+' / '+totalPages,inline:true}
      )
@@ -76,7 +79,7 @@ module.exports=({client,cfg,db})=>{
        .setPlaceholder('Manage a member  •  '+shown.length+' shown')
        .addOptions(shown.map(m=>{
          const username=roblox(i.guild.id,e,m.id);
-         return {label:m.displayName.slice(0,75),description:((username?'Roblox: '+username:'Roblox not set')+' • '+(timezone(i.guild.id,e,m.id)||'GMT not set')).slice(0,100),value:m.id};
+         return {label:m.displayName.slice(0,75),description:(memberRank(m,e)+' • '+(username?'Roblox: '+username:'Roblox not set')+' • '+(timezone(i.guild.id,e,m.id)||'GMT not set')).slice(0,100),value:m.id};
        }))
    ));
    return {content:'',embeds:[embed],attachments:[],components,allowedMentions:{parse:[]}};
