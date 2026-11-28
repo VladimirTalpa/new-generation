@@ -28,32 +28,34 @@ module.exports = {
       officerRoleId: '1572467415575695421',
       divisions: {
         main: {
-          name: 'Main Guild',
+          name: 'Main Guild 1',
+          publicName: 'Main',
           requirementsUrl: '',
           captainRoleId: '1572467317257015316',
           officerRoleId: '1572467415575695421',
           divisionRoleId: '1572468620557025341',
           memberRoleId: '1572467647042420756'
         },
+        main2: {
+          name: 'Main Guild 2',
+          assignmentOnly: true,
+          requirementsUrl: '',
+          captainRoleId: '1572467317257015316',
+          officerRoleId: '1572467415575695421',
+          divisionRoleId: '1576026430813376654',
+          memberRoleId: '1572467647042420756'
+        },
         sub1: {
-          name: '1st Sub Guild',
+          name: 'Sub Guild 1',
+          publicName: 'Sub',
           requirementsUrl: '',
           captainRoleId: '1572467317257015316',
           officerRoleId: '1572467415575695421',
           divisionRoleId: '1572468489380167750',
           memberRoleId: '1572467647042420756'
         },
-        casual4: {
-          name: 'Casual Division 4',
-          assignmentOnly: true,
-          requirementsUrl: '',
-          captainRoleId: '1572467317257015316',
-          officerRoleId: '1572467415575695421',
-          divisionRoleId: '1574342166816489502',
-          memberRoleId: '1572467647042420756'
-        },
-        casual6: {
-          name: 'Casual Division 6',
+        sub2: {
+          name: 'Sub Guild 2',
           assignmentOnly: true,
           requirementsUrl: '',
           captainRoleId: '1572467317257015316',
@@ -61,12 +63,49 @@ module.exports = {
           divisionRoleId: '1573785638711332936',
           memberRoleId: '1572467647042420756'
         },
+        sub3: {
+          name: 'Sub Guild 3',
+          assignmentOnly: true,
+          requirementsUrl: '',
+          captainRoleId: '1572467317257015316',
+          officerRoleId: '1572467415575695421',
+          divisionRoleId: '1576028532004491395',
+          memberRoleId: '1572467647042420756'
+        },
         casual: {
-          name: 'Casual Guild',
+          name: 'Casual Guild 1',
+          publicName: 'Casual',
           requirementsUrl: '',
           captainRoleId: '1572467317257015316',
           officerRoleId: '1572467415575695421',
           divisionRoleId: '1572469015035781222',
+          memberRoleId: '1572467647042420756'
+        },
+        casual2: {
+          name: 'Casual Guild 2',
+          assignmentOnly: true,
+          requirementsUrl: '',
+          captainRoleId: '1572467317257015316',
+          officerRoleId: '1572467415575695421',
+          divisionRoleId: '1573958613276303390',
+          memberRoleId: '1572467647042420756'
+        },
+        casual3: {
+          name: 'Casual Guild 3',
+          assignmentOnly: true,
+          requirementsUrl: '',
+          captainRoleId: '1572467317257015316',
+          officerRoleId: '1572467415575695421',
+          divisionRoleId: '1576029195988115557',
+          memberRoleId: '1572467647042420756'
+        },
+        casual4: {
+          name: 'Casual Guild 4',
+          assignmentOnly: true,
+          requirementsUrl: '',
+          captainRoleId: '1572467317257015316',
+          officerRoleId: '1572467415575695421',
+          divisionRoleId: '1574342166816489502',
           memberRoleId: '1572467647042420756'
         }
       }
