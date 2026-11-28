@@ -13,6 +13,8 @@ fs.mkdirSync('data',{recursive:true});const db=new Database('data/applications.s
 db.exec("CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY,user_id TEXT,guild_id TEXT,game TEXT,division TEXT,username TEXT,status TEXT,channel_id TEXT,review_id TEXT,ticket_id TEXT,captain_id TEXT,reason TEXT,created_at INTEGER);CREATE TABLE IF NOT EXISTS images(id INTEGER PRIMARY KEY,application_id INTEGER,filename TEXT,filepath TEXT)");
 if(!db.prepare('PRAGMA table_info(applications)').all().some(c=>c.name==='timezone'))db.exec('ALTER TABLE applications ADD COLUMN timezone TEXT');
 for(const [column,type] of [['ticket_opened_at','INTEGER'],['ticket_warned_at','INTEGER'],['screenshot_at','INTEGER'],['captain_reminded_at','INTEGER'],['submitted_at','INTEGER'],['draft_activity_at','INTEGER'],['draft_reminded_at','INTEGER'],['crusader_hunt','TEXT'],['sentry_onslaught','TEXT'],['screenshot_count','INTEGER']])if(!db.prepare('PRAGMA table_info(applications)').all().some(c=>c.name===column))db.exec('ALTER TABLE applications ADD COLUMN '+column+' '+type);
+// Keep the actual assigned role for historical admissions; preserve Casual preference for applications still in progress.
+db.prepare("UPDATE applications SET division='casual' WHERE game='animeCrusadersX' AND division IN ('casual6','sub2') AND status IN ('draft','pending','review')").run();
 db.prepare("UPDATE applications SET division='sub2' WHERE game='animeCrusadersX' AND division='casual6'").run();
 const APPLICANT_ROLES={animeCrusadersX:'1573595849957834922',animeAdventures:'1573596083672588288'};
 const EXTRA_REVIEW_ROLE='1569966400062226512';
@@ -126,6 +128,7 @@ if(i.isModalSubmit()&&i.customId.startsWith('name:')){if(active(i.user.id))retur
  await ch.send({content:'<@'+i.user.id+'>',allowedMentions:{users:[i.user.id]},embeds:[new BrandEmbed().setColor(0xB266F2).setTitle('📋 Your Guild Application').setDescription('🕒 **Timezone:** '+timezone+'\n📸 Upload **1–5 screenshots** of your units in this private channel. When ready, press **Submit Application**. This draft expires in 1 hour.').addFields(...killFields(get(id))).setImage('attachment://mohgs-draft.png')],files:[new AttachmentBuilder(await art('draft',{username,game:cfg.games[g].name,division:publicName(cfg.games[g].divisions[d])}),{name:'mohgs-draft.png'})],components:[row(button('submit:'+id,'✅ Submit',ButtonStyle.Success),button('cancel:'+id,'Cancel',ButtonStyle.Danger))]});return i.reply({content:say('📸 Upload screenshots in ')+ch,ephemeral:true});}
 if(!i.isButton()&&!i.isModalSubmit()&&!i.isStringSelectMenu())return;
 const parts=i.customId.split(':'),action=parts[0],id=Number(action==='reason'?parts[2]:parts[1]),a=get(id);if(!a)return;
+if((a.status==='draft'&&Date.now()-a.created_at>=DRAFT_LIFETIME)||( ['pending','review'].includes(a.status)&&Date.now()-(a.submitted_at??a.created_at)>=TICKET_LIFETIME))return i.reply({content:'This application has expired and will be removed automatically.',ephemeral:true});
 if(['cancel','submit','open','confirm','reason','move'].includes(action)){if(busyApplications.has(id))return i.reply({content:'This application is being processed. Try again.',ephemeral:true});busyApplications.add(id);lockedId=id;}
 if(action==='cancel'){if(i.user.id!==a.user_id||a.status!=='draft')return i.reply({content:'Not allowed',ephemeral:true});db.prepare("UPDATE applications SET status='cancelled' WHERE id=?").run(id);await i.reply({content:'Cancelled',ephemeral:true});await clearApplicantRole(a);return i.channel.delete();}
 if(action==='submit'){if(i.user.id!==a.user_id||a.status!=='draft')return i.reply({content:'Not allowed',ephemeral:true});if(!pics(id).length)return i.reply({content:'Upload at least one screenshot first.',ephemeral:true});await i.deferReply({ephemeral:true});const review=await client.channels.fetch(game(a).reviewChannelId);db.prepare("UPDATE applications SET status='pending',submitted_at=?,screenshot_count=? WHERE id=?").run(Date.now(),pics(id).length,id);const current=get(id);const msg=await review.send({allowedMentions:{parse:[]},embeds:[reviewEmbed(current)],files:[await cardFile('review',current)],components:[reviewButtons(current)]});db.prepare('UPDATE applications SET review_id=? WHERE id=?').run(msg.id,id);await i.editReply(say('✅ Application submitted.'));return i.channel.delete();}
@@ -224,6 +227,20 @@ async function cleanupApplications(){
   }
  }finally{cleaningApplications=false;}
 }
+async function refreshExistingReviewButtons(){
+ const applications=db.prepare("SELECT * FROM applications WHERE status IN ('pending','review') AND review_id IS NOT NULL").all();
+ for(const a of applications){
+  if(busyApplications.has(a.id)||Date.now()-(a.submitted_at??a.created_at)>=TICKET_LIFETIME)continue;
+  busyApplications.add(a.id);
+  try{
+   const ch=await client.channels.fetch(game(a).reviewChannelId);
+   const message=await ch.messages.fetch(a.review_id);
+   const current=get(a.id);
+   if(current&&['pending','review'].includes(current.status))await message.edit({components:[reviewButtons(current)]});
+  }catch(e){console.warn('Existing review buttons refresh failed:',a.id,e.message);}
+  finally{busyApplications.delete(a.id);}
+ }
+}
 async function remindOpenTickets(){
  const now=Date.now(),interval=2*60*60*1000;
  const rows=db.prepare("SELECT * FROM applications WHERE status='review' AND ticket_id IS NOT NULL AND captain_id IS NOT NULL AND ticket_opened_at<=? AND (captain_reminded_at IS NULL OR captain_reminded_at<=?) AND COALESCE(submitted_at,created_at)>?").all(now-interval,now-interval,now-TICKET_LIFETIME);
@@ -238,6 +255,6 @@ client.on('guildCreate',async guild=>{try{if(guild.id!==cfg.guildId){console.war
 client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}const guild=await client.guilds.fetch(cfg.guildId);await brandEmojis.install(guild);await guild.commands.set([{name:'createguildapp',description:'Post a guild application panel in this channel',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'panel',description:'Post recruitment panel (legacy)',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'guildmanagement',description:'Manage members of your assigned guild division'},
 {name:'guildprofile',description:'View an illustrated MOHGS division member profile',options:[{name:'member',description:'Member to view (defaults to yourself)',type:6,required:false},{name:'game',description:'Show profile for a specific game',type:3,required:false,choices:[{name:'Anime Adventures',value:'animeAdventures'},{name:'Anime Crusaders X',value:'animeCrusadersX'}]}]},
 {name:'guildsetroblox',description:'Set your Roblox username in your division roster',options:[{name:'username',description:'Your Roblox username',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:[{name:'Anime Adventures',value:'animeAdventures'},{name:'Anime Crusaders X',value:'animeCrusadersX'}]}]},
-{name:'guildsettimezone',description:'Set your GMT timezone in your division roster',options:[{name:'timezone',description:'Example: GMT+3 or GMT-5:30',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:[{name:'Anime Adventures',value:'animeAdventures'},{name:'Anime Crusaders X',value:'animeCrusadersX'}]}]},{name:'statistic',description:'View illustrated recruitment and guild statistics'}]);setInterval(()=>cleanupApplications().catch(console.error),60*1000);cleanupApplications().catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);}catch(err){console.error('Bot initialization failed:',err);}});
+{name:'guildsettimezone',description:'Set your GMT timezone in your division roster',options:[{name:'timezone',description:'Example: GMT+3 or GMT-5:30',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:[{name:'Anime Adventures',value:'animeAdventures'},{name:'Anime Crusaders X',value:'animeCrusadersX'}]}]},{name:'statistic',description:'View illustrated recruitment and guild statistics'}]);setInterval(()=>cleanupApplications().catch(console.error),60*1000);cleanupApplications().then(refreshExistingReviewButtons).catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);}catch(err){console.error('Bot initialization failed:',err);}});
 client.on('error',err=>console.error('Discord client error:',err));
 client.login(process.env.DISCORD_TOKEN).catch(err=>{console.error('Discord login failed:',err);process.exitCode=1;});
