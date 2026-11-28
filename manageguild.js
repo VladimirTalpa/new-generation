@@ -19,7 +19,7 @@ module.exports=({client,cfg,db})=>{
  const ensureRoster=async(guild,force=false)=>{
    const now=Date.now();let state=rosterState.get(guild.id);
    if(state?.promise)return state.promise;
-   if(!force&&state?.loadedAt&&now-state.loadedAt<ROSTER_TTL)return;
+   if(state?.loadedAt&&now-state.loadedAt<ROSTER_TTL)return;
    // Gateway opcode 8 (Request Guild Members) is heavily rate limited.
    // Reuse the existing cache and never bulk-fetch for page navigation.
    const promise=guild.members.fetch({withPresences:false,force:true}).then(()=>{rosterState.set(guild.id,{loadedAt:Date.now()});}).catch(err=>{
@@ -41,6 +41,7 @@ module.exports=({client,cfg,db})=>{
  const key=e=>e.gameKey+':'+e.divisionKey;
  const memberRank=(m,e)=>m.roles.cache.has(e.d.captainRoleId)?'Captain':m.roles.cache.has(e.d.officerRoleId)?'Officer':'Member';
  const rankOrder={Captain:0,Officer:1,Member:2};
+ const canRemove=(i,e,member)=>member.id!==i.user.id&&rankOrder[memberRank(i.member,e)]<rankOrder[memberRank(member,e)];
  const divisionMembers=async(i,e)=>{
    await ensureRoster(i.guild);
    return [...i.guild.members.cache.values()].filter(m=>!m.user.bot&&m.roles.cache.has(e.d.divisionRoleId)).sort((a,b)=>rankOrder[memberRank(a,e)]-rankOrder[memberRank(b,e)]||a.displayName.localeCompare(b.displayName));
@@ -160,7 +161,7 @@ module.exports=({client,cfg,db})=>{
      await i.deferUpdate();
      const member=await i.guild.members.fetch(id).catch(()=>null);
      if(!member?.roles.cache.has(e.d.divisionRoleId))return i.editReply({content:'Member is no longer in this division.',components:[]});
-     if(id===i.user.id)return i.editReply({content:'You cannot remove yourself.',components:[]});
+     if(!canRemove(i,e,member))return i.editReply({content:'You cannot remove yourself or a member of equal or higher guild rank.',components:[]});
      const role=await i.guild.roles.fetch(e.d.divisionRoleId);
      if(!role?.editable)return i.editReply({content:'Bot cannot manage this division role. Check role hierarchy.',components:[]});
      await member.roles.remove(e.d.divisionRoleId,'Removed by '+i.user.id+'; reason: '+reason.slice(0,300));
@@ -191,7 +192,7 @@ module.exports=({client,cfg,db})=>{
      return i.reply({content:'**Manage division member**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not set')+'**\nTimezone: **'+(timezone(i.guild.id,e,id)||'Not set')+'**\nDivision: **'+e.d.name+'**',components:[new ActionRowBuilder().addComponents(
        new ButtonBuilder().setCustomId('mg:nickname:'+key(e)+':'+id).setLabel('Set Roblox Username').setStyle(ButtonStyle.Primary),
        new ButtonBuilder().setCustomId('mg:timezone:'+key(e)+':'+id).setLabel('Set Timezone').setStyle(ButtonStyle.Secondary),
-       new ButtonBuilder().setCustomId('mg:remove:'+key(e)+':'+id).setLabel('Remove from Division').setStyle(ButtonStyle.Danger),
+       new ButtonBuilder().setCustomId('mg:remove:'+key(e)+':'+id).setLabel('Remove from Division').setStyle(ButtonStyle.Danger).setDisabled(!canRemove(i,e,member)),
        new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setStyle(ButtonStyle.Secondary)
      )],ephemeral:true,allowedMentions:{parse:[]}});
    }
@@ -234,11 +235,12 @@ module.exports=({client,cfg,db})=>{
      const reason=i.fields.getTextInputValue('reason').trim();
      if(reason.length<3)return i.reply({content:'Please provide a reason.',ephemeral:true});
      const token=Math.random().toString(36).slice(2,10);
+     for(const [k,v] of pendingRemovals)if(v.expires<Date.now())pendingRemovals.delete(k);
      pendingRemovals.set(token,{guildId:i.guild.id,actor:i.user.id,game:e.gameKey,division:e.divisionKey,id,reason,expires:Date.now()+5*60*1000});
      return i.reply({content:'**Confirm division removal**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not recorded')+'**\nDivision: **'+e.d.name+'**\nReason: **'+reason+'**\n\nThis removes their division role, not their Discord server membership. A DM notification will be attempted.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('mg:confirm:'+token).setLabel('Confirm Removal').setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setStyle(ButtonStyle.Secondary))],ephemeral:true,allowedMentions:{parse:[]}});
    }
    if(action==='cancel')return i.update({content:'Removal cancelled.',components:[]});
    return false;
  }
- return {handle};
+ return {handle,ensureRoster};
 };
