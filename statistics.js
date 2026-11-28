@@ -22,7 +22,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const count=(rows,status)=>rows.filter(r=>r.status===status).length;
 const fmt=n=>Number(n||0).toLocaleString('en-US');
 const bar=(value,max)=>'▰'.repeat(Math.max(0,Math.min(10,Math.round(10*value/Math.max(1,max)))))+'▱'.repeat(10-Math.max(0,Math.min(10,Math.round(10*value/Math.max(1,max)))));
-module.exports=({cfg,db})=>{
+module.exports=({cfg,db,ensureRoster})=>{
  const entries=Object.entries(cfg.games).flatMap(([key,g])=>Object.entries(g.divisions).map(([division,d])=>({key,g,division,d})));
  async function show(i){
    await i.deferReply({ephemeral:true});
@@ -33,19 +33,19 @@ module.exports=({cfg,db})=>{
    const recentResolved=month.filter(r=>['accepted','rejected'].includes(r.status));
    const recentRate=recentResolved.length?Math.round(100*count(recentResolved,'accepted')/recentResolved.length):0;
    // Only configured division roles count as current membership. This excludes users who lost their role.
-   try{await i.guild.members.fetch({withPresences:false});}catch(e){console.warn('Statistics member fetch failed:',e.message);}
+   try{await ensureRoster(i.guild);}catch(e){console.warn('Statistics member fetch failed:',e.message);}
    const members=[...i.guild.members.cache.values()].filter(m=>!m.user.bot);
    const divisions=entries.map(e=>({...e,members:members.filter(m=>m.roles.cache.has(e.d.divisionRoleId)).length}));
    const uniqueMembers=new Set(divisions.flatMap(e=>members.filter(m=>m.roles.cache.has(e.d.divisionRoleId)).map(m=>m.id))).size;
    const totalDivisionSlots=divisions.reduce((n,e)=>n+e.members,0);
-   const staffRows=rows.filter(r=>r.captain_id&&['accepted','rejected','closed'].includes(r.status));
+   const staffRows=rows.filter(r=>r.captain_id&&['accepted','rejected','closed'].includes(r.status)&&!['Application expired after 24 hours','No review within 24 hours','Automatically closed after 24 hours','Ticket channel missing'].includes(r.reason));
    const staffCounts=new Map();for(const r of staffRows)staffCounts.set(r.captain_id,(staffCounts.get(r.captain_id)||0)+1);
    const topStaff=await Promise.all([...staffCounts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(async([id,n])=>{
      let user=i.guild.members.cache.get(id)?.user||i.client.users.cache.get(id);
      if(!user)user=await i.client.users.fetch(id).catch(()=>null);
      return {id,name:user?.username||'Unknown user',count:n};
    }));
-   const shots=db.prepare('SELECT COUNT(*) AS total FROM images WHERE application_id IN (SELECT id FROM applications WHERE guild_id=?)').get(i.guild.id).total;
+   const shots=db.prepare('SELECT COALESCE(SUM(COALESCE(a.screenshot_count,(SELECT COUNT(*) FROM images WHERE application_id=a.id))),0) AS total FROM applications a WHERE a.guild_id=?').get(i.guild.id).total;
    const stats={total:rows.length,accepted,rejected,pending,review,closed,rate,week:week.length,month:month.length,monthAccepted:count(month,'accepted'),monthRejected:count(month,'rejected'),recentRate,uniqueMembers,totalDivisionSlots,shots};
    const picture=await illustration(stats,topStaff,recentResolved.length);
    const embed=new EmbedBuilder().setColor(0xc66af1)
