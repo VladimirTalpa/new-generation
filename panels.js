@@ -41,14 +41,14 @@ function landscape(create){
  </svg>`;
 }
 async function panel(kind,title,description){
- const create=kind==='create',welcome=kind==='welcome';
+ const create=kind==='create',welcome=kind==='welcome',guide=kind==='captains';
  const e=new EmbedBuilder().setColor(create?0xe59391:0x9d87ff).setTitle(token(create?'crown':'shield')+' '+title).setDescription(description);
  try{
   if(!cache.has(kind)){
    const {textPath}=require('./visuals');
    const svg=landscape(create).replace('</svg>',textPath('M O H G S',94,76,24,create?'#ffd899':'#94ecff','bold',3)+
-    textPath(welcome?'Join our guild':create?'Guild creation':'Guild management',47,149,48,'#fffaff','bold')+
-    textPath(welcome?'GUILD RECRUITMENT':create?'CAPTAIN ACCESS':'PRIVATE ROSTER',50,193,18,'#cabdea','bold',3)+'</svg>');
+    textPath(guide?'Captain guide':welcome?'Join our guild':create?'Guild creation':'Guild management',47,149,48,'#fffaff','bold')+
+    textPath(guide?'DIVISION MANAGEMENT':welcome?'GUILD RECRUITMENT':create?'CAPTAIN ACCESS':'PRIVATE ROSTER',50,193,18,'#cabdea','bold',3)+'</svg>');
    cache.set(kind,sharp(Buffer.from(svg)).png().toBuffer());
   }
   const file=new AttachmentBuilder(await cache.get(kind),{name:'guild.png'});

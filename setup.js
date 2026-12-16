@@ -12,7 +12,7 @@ const options = {
   logs: 'Private Link Start log channel'
 };
 const command = {
-  name:'recruitmentsetup', description:'Configure game roles and private Link Start recruitment channels',
+  name:'setup', description:'Configure game roles and private Link Start recruitment channels',
   default_member_permissions:PermissionFlagsBits.Administrator.toString(),
   options:Object.entries(options).map(([name,description])=>({
     name,description,required:true,...(['review','logs'].includes(name)

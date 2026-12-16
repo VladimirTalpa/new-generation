@@ -3,7 +3,7 @@ const {panel}=require('./panels');
 const normalize=name=>name.normalize('NFKC').trim().replace(/\s+/gu,' ');
 const key=name=>normalize(name).toLowerCase();
 const row=x=>new ActionRowBuilder().addComponents(x);
-const command={name:'createguild',description:'Create a guild and its Discord division role (game captains only)'};
+const command={name:'create',description:'Create a guild and its Discord division role (game captains only)'};
 
 function register({cfg,db}){
  db.exec(`CREATE TABLE IF NOT EXISTS divisions (
@@ -28,7 +28,7 @@ function register({cfg,db}){
   const choices=Object.entries(cfg.games).filter(([,g])=>Object.values(g.divisions).some(d=>d.captainRoleId&&i.member.roles.cache.has(d.captainRoleId)));
   const deny=()=>i.reply({content:'Only a captain of this game can create a guild.',ephemeral:true});
   if(!choices.length)return deny();
-  if(i.isChatInputCommand()){
+  if(i.isChatInputCommand()||i.customId==='create:open'){
    await i.deferReply({ephemeral:true});
    const view=await panel('create','Create a guild','Choose your game, then enter the guild name. Submitting creates a new Discord role with no server permissions.');
    return i.editReply({...view,components:[row(new StringSelectMenuBuilder().setCustomId('create:game').setPlaceholder('Choose a game').addOptions(choices.map(([value,g])=>({label:g.name,value})))),row(new ButtonBuilder().setCustomId('private-close').setLabel('Close').setEmoji(require('./brand-emojis').icon('cross')).setStyle(ButtonStyle.Secondary))]});
@@ -54,7 +54,7 @@ function register({cfg,db}){
    const result=insert.run(i.guildId,game,name,key(name),role.id,i.user.id,Date.now());
    saved=true;
    mount({id:result.lastInsertRowid,game,name,role_id:role.id,creator:i.user.id});
-   return await i.editReply({content:'**'+name+'** created for **'+g.name+'**. Division role <@&'+role.id+'> is ready. Open /guildmanagement to see the roster.',allowedMentions:{parse:[]}});
+   return await i.editReply({content:'**'+name+'** created for **'+g.name+'**. Division role <@&'+role.id+'> is ready. Open /manage to see the roster.',allowedMentions:{parse:[]}});
   }catch(err){
    if(saved)throw err;
    console.error('Guild creation failed',err);

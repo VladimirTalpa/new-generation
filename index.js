@@ -1,3 +1,4 @@
+const {commands,postPanel}=require('./commands');
 const {gamesFor,questions,readAnswers}=require('./recruitment');
 const {Client,GatewayIntentBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,ChannelType,PermissionFlagsBits,AttachmentBuilder}=require('discord.js');
 const {art}=require('./visuals');
@@ -248,11 +249,13 @@ client.on('messageCreate',async m=>{try{if(!m.guild||m.guild.id!==cfg.guildId||m
  }catch(err){console.error('Screenshot message handler failed:',err);}
 });
 client.on('interactionCreate',async i=>{let lockedId=null,lockedUser=null;try{if(!i.inGuild()||i.guildId!==cfg.guildId){if(i.isRepliable())await i.reply({content:'This bot is available only on the MOHGS Discord server.',ephemeral:true}).catch(()=>{});return;}
-if((i.isChatInputCommand()&&i.commandName==='createguild')||i.customId?.startsWith('create:'))return await createGuild(i);
-if(i.isChatInputCommand()&&i.commandName==='recruitmentsetup')return await configure(i);
-if((i.isChatInputCommand()&&['guildmanagement','guildsetroblox','guildsettimezone','guildprofile'].includes(i.commandName))||i.customId?.startsWith('mg:')){await guildManager.handle(i);return;}
-if(i.isChatInputCommand()&&i.commandName==='statistic'){await statistics.show(i);return;}
-if(i.isChatInputCommand()&&(i.commandName==='createguildapp'||i.commandName==='panel')){if(!i.memberPermissions.has(PermissionFlagsBits.Administrator))return i.reply({content:'Admins only',ephemeral:true});await i.deferReply({ephemeral:true});await i.channel.send({embeds:[panelEmbed()],files:[await cardFile('panel')],components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary))]});return i.editReply('Recruitment panel posted successfully.');}
+if((i.isChatInputCommand()&&i.commandName==='create')||i.customId?.startsWith('create:'))return await createGuild(i);
+if(i.isChatInputCommand()&&i.commandName==='setup')return await configure(i);
+if((i.isChatInputCommand()&&['manage','roblox','timezone','profile'].includes(i.commandName))||i.customId?.startsWith('mg:')){await guildManager.handle(i);return;}
+if(i.isChatInputCommand()&&i.commandName==='stats'){await statistics.show(i);return;}
+if(i.isChatInputCommand()&&i.commandName==='embed')return await postPanel(i,async()=>({
+ embeds:[panelEmbed()],files:[await cardFile('panel')],components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary))]
+}));
 if(i.isButton()&&i.customId==='private-close'){
  await i.deferUpdate();
  return i.deleteReply();
@@ -484,9 +487,6 @@ async function refreshPanels(guild){
  }
  console.log('Recruitment panels found:',found,'updated:',updated);
 }
-client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}setInterval(()=>cleanupApplications().catch(console.error),60*1000);const cleaned=cleanupApplications().catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);setInterval(()=>{try{db.pragma('optimize');db.pragma('wal_checkpoint(PASSIVE)');}catch(e){console.warn('SQLite maintenance:',e.message);}},24*60*60*1000);const guild=await client.guilds.fetch(cfg.guildId);Promise.all([cleaned,brandEmojis.install(guild)]).then(()=>Promise.all([refreshPanels(guild),refreshExistingReviewButtons()])).catch(console.error);await guild.commands.set([guilds.command,setup.command,{name:'createguildapp',description:'Post a guild application panel in this channel',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'panel',description:'Post recruitment panel (legacy)',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'guildmanagement',description:'Manage members of your assigned guild division'},
-{name:'guildprofile',description:'View an illustrated MOHGS division member profile',options:[{name:'member',description:'Member to view (defaults to yourself)',type:6,required:false},{name:'game',description:'Show profile for a specific game',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},
-{name:'guildsetroblox',description:'Set your Roblox username in your division roster',options:[{name:'username',description:'Your Roblox username',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},
-{name:'guildsettimezone',description:'Set your GMT timezone in your division roster',options:[{name:'timezone',description:'Example: GMT+3 or GMT-5:30',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},{name:'statistic',description:'View illustrated recruitment and guild statistics'} ]);}catch(err){console.error('Bot initialization failed:',err);}});
+client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}setInterval(()=>cleanupApplications().catch(console.error),60*1000);const cleaned=cleanupApplications().catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);setInterval(()=>{try{db.pragma('optimize');db.pragma('wal_checkpoint(PASSIVE)');}catch(e){console.warn('SQLite maintenance:',e.message);}},24*60*60*1000);const guild=await client.guilds.fetch(cfg.guildId);Promise.all([cleaned,brandEmojis.install(guild)]).then(()=>Promise.all([refreshPanels(guild),refreshExistingReviewButtons()])).catch(console.error);const registered=await guild.commands.set(commands(cfg));console.log('Registered commands:',registered.map(c=>'/'+c.name).join(' '));}catch(err){console.error('Bot initialization failed:',err);}});
 client.on('error',err=>console.error('Discord client error:',err));
 client.login(process.env.DISCORD_TOKEN).catch(err=>{console.error('Discord login failed:',err);process.exitCode=1;});

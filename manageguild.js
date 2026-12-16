@@ -65,14 +65,17 @@ module.exports=({client,cfg,db})=>{
     row(btn('list:'+key(e)+':0','Members','user',ButtonStyle.Primary),btn('search:'+key(e),'Search','search'),btn('missing:'+key(e)+':0','Missing info','info')),
     row(...actions,close())]};
  }
- async function picker(i,page=0){
+ async function openDivision(i,e,mode){
+   return mode==='missing'?render(i,e,0,'missing'):home(i,e);
+ }
+ async function picker(i,page=0,mode='home'){
    const allowed=entries(i);
    if(!allowed.length)return {content:'You need a captain or officer role and access to a division.',components:[],embeds:[],attachments:[]};
-   if(allowed.length===1)return home(i,allowed[0]);
+   if(allowed.length===1)return openDivision(i,allowed[0],mode);
    page=Math.min(page,Math.ceil(allowed.length/25)-1);
-   const components=[row(new StringSelectMenuBuilder().setCustomId('mg:division').setPlaceholder('Choose your guild')
+   const components=[row(new StringSelectMenuBuilder().setCustomId('mg:division:'+mode).setPlaceholder('Choose your guild')
     .addOptions(allowed.slice(page*25,page*25+25).map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),description:e.d.section||'Custom guild',value:key(e)}))))];
-   if(allowed.length>25)components.push(row(btn('picker:'+Math.max(0,page-1),'Previous','back').setDisabled(!page),btn('picker:'+(page+1),'Next','arrow').setDisabled((page+1)*25>=allowed.length)));
+   if(allowed.length>25)components.push(row(btn('picker:'+Math.max(0,page-1)+':'+mode,'Previous','back').setDisabled(!page),btn('picker:'+(page+1)+':'+mode,'Next','arrow').setDisabled((page+1)*25>=allowed.length)));
    components.push(row(close()));
    return {...await panel('manage','Your guilds','Choose the roster you want to manage.'),content:'',components};
  }
@@ -109,22 +112,22 @@ module.exports=({client,cfg,db})=>{
    const requested=i.options.getString('game');
    const selected=requested?[requested]:games;
    if(selected.some(g=>!games.includes(g)))return i.reply({content:'You do not belong to a division in that game.',ephemeral:true});
-   const input=i.options.getString(i.commandName==='guildsetroblox'?'username':'timezone',true).trim();
-   if(i.commandName==='guildsetroblox'&&!/^[a-zA-Z0-9_]{3,20}$/.test(input))return i.reply({content:'Roblox usernames must contain 3–20 letters, numbers or underscores.',ephemeral:true});
-   const value=i.commandName==='guildsettimezone'?normalizeTimezone(input):input;
+   const input=i.options.getString(i.commandName==='roblox'?'username':'timezone',true).trim();
+   if(i.commandName==='roblox'&&!/^[a-zA-Z0-9_]{3,20}$/.test(input))return i.reply({content:'Roblox usernames must contain 3–20 letters, numbers or underscores.',ephemeral:true});
+   const value=i.commandName==='timezone'?normalizeTimezone(input):input;
    if(!value)return i.reply({content:'Invalid timezone. Examples: GMT+3, GMT-5, GMT+5:30.',ephemeral:true});
    const save=db.transaction(()=>{
      for(const gameKey of selected){
        const e=memberships.find(x=>x.gameKey===gameKey);
        const old=profile.get(i.guild.id,gameKey,i.user.id);
-       const username=i.commandName==='guildsetroblox'?value:(old?.roblox_username||roblox(i.guild.id,e,i.user.id)||'Not set');
-       const tz=i.commandName==='guildsettimezone'?value:(old?.timezone||timezone(i.guild.id,e,i.user.id));
+       const username=i.commandName==='roblox'?value:(old?.roblox_username||roblox(i.guild.id,e,i.user.id)||'Not set');
+       const tz=i.commandName==='timezone'?value:(old?.timezone||timezone(i.guild.id,e,i.user.id));
        db.prepare('INSERT INTO guild_member_profiles(guild_id,game,user_id,roblox_username,updated_by,updated_at,timezone) VALUES(?,?,?,?,?,?,?) ON CONFLICT(guild_id,game,user_id) DO UPDATE SET roblox_username=excluded.roblox_username,timezone=excluded.timezone,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(i.guild.id,gameKey,i.user.id,username,i.user.id,Date.now(),tz);
      }
    });
    save();
    const destinations=memberships.filter(e=>selected.includes(e.gameKey)).map(e=>e.g.name+' / '+e.d.name);
-   return i.reply({content:'Profile updated. '+(i.commandName==='guildsetroblox'?'Roblox: **':'Timezone: **')+value+'**\nVisible in captain/officer rosters for: '+destinations.join(', '),ephemeral:true});
+   return i.reply({content:'Profile updated. '+(i.commandName==='roblox'?'Roblox: **':'Timezone: **')+value+'**\nVisible in captain/officer rosters for: '+destinations.join(', '),ephemeral:true});
  }
  async function showGuildProfile(i){
    await i.deferReply();
@@ -154,20 +157,20 @@ module.exports=({client,cfg,db})=>{
    return i.editReply({embeds:[embed],files:[new AttachmentBuilder(image,{name:'mohgs-guild-profile.png'})],allowedMentions:{parse:[]}});
  }
  async function handle(i){
-   if(i.isChatInputCommand()&&i.commandName==='guildprofile')return showGuildProfile(i);
-   if(i.isChatInputCommand()&&['guildsetroblox','guildsettimezone'].includes(i.commandName))return selfProfile(i);
-   if(i.isChatInputCommand()&&i.commandName==='guildmanagement'){
+   if(i.isChatInputCommand()&&i.commandName==='profile')return showGuildProfile(i);
+   if(i.isChatInputCommand()&&['roblox','timezone'].includes(i.commandName))return selfProfile(i);
+   if((i.isChatInputCommand()&&i.commandName==='manage')||['mg:open','mg:incomplete'].includes(i.customId)){
      await i.deferReply({ephemeral:true});
-     return i.editReply(await picker(i));
+     return i.editReply(await picker(i,0,i.customId==='mg:incomplete'?'missing':'home'));
    }
    if(!i.customId?.startsWith('mg:'))return false;
    const parts=i.customId.split(':');const action=parts[1];
    if(action==='dismiss'){await i.deferUpdate();return i.deleteReply();}
-   if(action==='picker'){await i.deferUpdate();return i.editReply(await picker(i,Number(parts[2])));}
+   if(action==='picker'){await i.deferUpdate();return i.editReply(await picker(i,Number(parts[2]),parts[3]));}
    if(action==='division'){
      const [g,d]=i.values[0].split(':');const e=find(g,d);
      if(!e||!permitted(i,e))return i.reply({content:'Access denied.',ephemeral:true});
-     await i.deferUpdate();await ensureRoster(i.guild);return i.editReply(await home(i,e));
+     await i.deferUpdate();return i.editReply(await openDivision(i,e,parts[2]));
    }
    if(action==='confirm'){
      const token=parts[2],pending=pendingRemovals.get(token);
