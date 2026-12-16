@@ -1,26 +1,32 @@
 # Mohgs Ticket Bot
 
-Discord recruitment system for **Anime Adventures** and **Anime Crusaders X**.
+Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and **Link Start**.
 
 ## Features
 - One public recruitment panel: `/panel` (administrator only)
 - Game and division selection, requirements confirmation, mandatory Roblox username
-- Private screenshot upload (1–5 images, max 10 MB each)
+- Private screenshot upload for AA and ACX. Link Start opens a ticket directly after five answers.
 - Separate application review channels and acceptance/rejection logs for each game
-- Captain-only private tickets; Accept, Reject, Transfer, Close
+- Private tickets for captains and officers. Transfer is available when another division is open.
 - Accept assigns **numbered division role + division member role** without removing existing roles
 - Rejection reason and DM notifications
 - SQLite application history and text transcripts in logs
-- Duplicate active application prevention; 24-hour draft expiration
+- Duplicate active application prevention; 1-hour draft expiration and 24-hour submitted application expiration
 - Divisions managed directly in `config.js`
 
 ## Installation
 1. Install **Node.js 20+** and run `npm install`.
 2. Copy `.env.example` to `.env` and put your Discord bot token in `DISCORD_TOKEN`. **Never commit the token.**
-3. Set all IDs in `config.js`: server, both review channels, both log channels, division captain roles, numbered division roles and member roles. Optionally configure draft and ticket categories.
+3. Set all IDs in `config.js`: server, review channels, log channels, division captain roles, numbered division roles and member roles. Optionally configure draft and ticket categories.
 4. Enable **Message Content Intent** in the Discord Developer Portal.
 5. Invite the bot with Manage Channels, Manage Roles, View Channels, Send Messages, Read Message History, Attach Files and slash-command permissions. Its highest role must be above the roles it assigns.
 6. Run `npm start`, then use `/panel` in the public recruitment channel.
+
+## Game roles and Link Start
+
+Run /recruitmentsetup as an administrator. Choose the three public game roles, four separate Link Start roles (captain, officer, division and member), and two private text channels (review and logs). Give captains and officers access to review. Keep both channels hidden from applicants. The bot needs to assign the division and member roles. Settings persist in SQLite and take precedence over config.js. Existing panels keep working.
+
+Before setup, the bot matches game names or AA and ACX aliases, ignoring punctuation and case. Link Start needs its channel and role configuration before it accepts submissions.
 
 ## Hosting
 Persist the `data/` directory across deployments; it contains the SQLite database and screenshots. This is particularly important on Railway, where ephemeral storage is not durable.
