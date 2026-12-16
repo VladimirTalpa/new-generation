@@ -1,4 +1,4 @@
-const {ModalBuilder,TextInputBuilder,TextInputStyle,ActionRowBuilder,StringSelectMenuBuilder}=require('discord.js');
+const {ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,ActionRowBuilder,StringSelectMenuBuilder}=require('discord.js');
 const {panel}=require('./panels');
 const normalize=name=>name.normalize('NFKC').trim().replace(/\s+/gu,' ');
 const key=name=>normalize(name).toLowerCase();
@@ -31,7 +31,7 @@ function register({cfg,db}){
   if(i.isChatInputCommand()){
    await i.deferReply({ephemeral:true});
    const view=await panel('create','Create a guild','Choose your game, then enter the guild name. Submitting creates a new Discord role with no server permissions.');
-   return i.editReply({...view,components:[row(new StringSelectMenuBuilder().setCustomId('create:game').setPlaceholder('Choose a game').addOptions(choices.map(([value,g])=>({label:g.name,value}))))]});
+   return i.editReply({...view,components:[row(new StringSelectMenuBuilder().setCustomId('create:game').setPlaceholder('Choose a game').addOptions(choices.map(([value,g])=>({label:g.name,value})))),row(new ButtonBuilder().setCustomId('private-close').setLabel('Close').setEmoji(require('./brand-emojis').icon('cross')).setStyle(ButtonStyle.Secondary))]});
   }
   const game=i.isStringSelectMenu()?i.values[0]:i.customId.split(':')[1];
   const g=choices.find(([id])=>id===game)?.[1];

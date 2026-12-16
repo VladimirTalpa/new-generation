@@ -20,7 +20,6 @@ db.prepare("UPDATE applications SET division='sub2' WHERE game='animeCrusadersX'
 db.exec("CREATE TABLE IF NOT EXISTS channel_cleanup (channel_id TEXT PRIMARY KEY);CREATE INDEX IF NOT EXISTS applications_active_idx ON applications(user_id,status);CREATE INDEX IF NOT EXISTS applications_status_idx ON applications(status,created_at);CREATE INDEX IF NOT EXISTS images_application_idx ON images(application_id)");
 const APPLICANT_ROLES={animeCrusadersX:'1573595849957834922',animeAdventures:'1573596083672588288'};
 const EXTRA_REVIEW_ROLE='1569966400062226512';
-const WELCOME_ROLES=new Set(['1567572521782480977','1571768396897456220']);
 const RECRUITMENT_LINK='https://discord.com/channels/1259733702280216638/1573248921021579374';
 const isFull=(g,d)=>/\bfull\b/i.test(requirementText(g,d));
 const reviewStaffRoles=a=>[div(a).captainRoleId,div(a).officerRoleId,a.game==='linkStart'?null:EXTRA_REVIEW_ROLE].filter(Boolean);
@@ -71,18 +70,20 @@ const row=(...xs)=>new ActionRowBuilder().addComponents(...xs);
 const channelUrl=(guildId,channelId)=>'https://discord.com/channels/'+guildId+'/'+channelId;
 const channelLinkReply=(guildId,channelId,message,label)=>({content:message+'\n[Open channel]('+channelUrl(guildId,channelId)+')',components:[row(new ButtonBuilder().setLabel(label).setEmoji(brandEmojis.icon('arrow')).setStyle(ButtonStyle.Link).setURL(channelUrl(guildId,channelId)))],allowedMentions:{parse:[]}});
 const embed=a=>new BrandEmbed().setColor(a.status==='accepted'?0x42c889:a.status==='rejected'||a.status==='closed'?0xed6071:a.status==='review'?0xe9bb3e:0x4c9fff).setTitle('📋 MOHGS Application #'+a.id).addFields({name:'👤 Player',value:'<@'+a.user_id+'>',inline:true},{name:'🎮 Roblox',value:a.username||'—',inline:true},...(a.game==='linkStart'?[]:[{name:'🕒 Timezone',value:a.timezone||'Not set',inline:true}]),{name:'🕹️ Game',value:game(a).name,inline:true},{name:'🛡️ Division',value:applicationDivision(a),inline:true},{name:'📌 Status',value:a.status.toUpperCase(),inline:true},...applicationFields(a)).setTimestamp(a.created_at);
-const panelEmbed=()=>new BrandEmbed().setColor(0xB266F2).setTitle(brandEmojis.token('spark')+' MOHGS | Guild Recruitment').setDescription('🎟️ **Guild applications**\nApply to a guild or view the recruitment requirements.').setImage('attachment://mohgs-recruitment.gif').setFooter({text:'Hosted by Daenerys'});
+const panelEmbed=()=>new BrandEmbed().setColor(0xB266F2).setTitle(brandEmojis.token('spark')+' MOHGS | Guild Recruitment').setDescription('🎟️ **Guild applications**\nPress **Apply** to join a MOHGS guild.').setImage('attachment://mohgs-recruitment.gif').setFooter({text:'Hosted by Daenerys'});
 const available=i=>gamesFor(cfg.games,i.member.roles.cache);
 const eligible=(i,key)=>available(i).some(([k])=>k===key);
 const roleNotice='Select your game role on the server first, then try again. If you already have a role, contact a captain.';
+const closePanel=()=>button('private-close','Close');
+const backPanel=id=>button(id,'Back').setEmoji(brandEmojis.icon('back'));
 const gameMenu=(games,id)=>row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder('Select your game').addOptions(games.map(([value,g])=>({label:g.name,value}))));
 function chooseGame(i,key,initial){
  const respond=payload=>initial?i.reply({...payload,ephemeral:true}):i.update(payload);
  const games=available(i);
- if(!games.length)return respond({content:roleNotice,components:[]});
- if(!key&&games.length>1)return respond({content:say('🎮 Choose your game'),components:[gameMenu(games,'choosegame')]});
+ if(!games.length)return respond({content:roleNotice,components:[row(closePanel())]});
+ if(!key&&games.length>1)return respond({content:say('🎮 Choose your game'),components:[gameMenu(games,'choosegame'),row(closePanel())]});
  key??=games[0][0];
- if(!eligible(i,key))return respond({content:roleNotice,components:[]});
+ if(!eligible(i,key))return respond({content:roleNotice,components:[row(closePanel())]});
  const game=cfg.games[key];
  if(key==='linkStart'){
   const d=game.divisions.main;
@@ -92,7 +93,7 @@ function chooseGame(i,key,initial){
   for(const [id,label,max] of questions)modal.addComponents(row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setMaxLength(max).setRequired(true)));
   return i.showModal(modal);
  }
- return respond({content:say('🛡️ **'+game.name+'** — Choose a division'),components:[row(new StringSelectMenuBuilder().setCustomId('choosediv:'+key).setPlaceholder('Division').addOptions(Object.entries(game.divisions).filter(([,d])=>!d.assignmentOnly).map(([value,d])=>({label:publicName(d),value}))))]});
+ return respond({content:say('🛡️ **'+game.name+'** — Choose a division'),components:[row(new StringSelectMenuBuilder().setCustomId('choosediv:'+key).setPlaceholder('Division').addOptions(Object.entries(game.divisions).filter(([,d])=>!d.assignmentOnly).map(([value,d])=>({label:publicName(d),value})))),row(...(games.length>1?[backPanel('notread')]:[]),closePanel())]});
 }
 
 async function createLinkTicket(i,values){
@@ -125,6 +126,7 @@ async function createLinkTicket(i,values){
   await deleteQueuedChannel(ch?.id);
   throw e;
  }finally{busyApplications.delete(id);}
+ await notify.submitted(get(id));
  await refresh(get(id));
  return i.editReply(channelLinkReply(guild.id,ch.id,'Your Link Start application has been submitted.','Open Ticket'));
 }
@@ -137,12 +139,6 @@ const requirementText=(gameKey,divisionKey)=>{
   if(divisionKey==='casual')return 'Casual gameplay is welcome, but event participation is required.';
  }
  return 'Requirements coming soon.';
-};
-const infoEmbed=key=>{
- const g=cfg.games[key];
- if(key==='linkStart')return new BrandEmbed().setColor(0x8469ed).setTitle('Link Start • Guild Application').setDescription('Enter your Roblox username, character name, level, remaining lives and hero class. Your private ticket opens immediately. No screenshots required.');
- const list=Object.entries(g.divisions).filter(([,d])=>!d.assignmentOnly).map(([divisionKey,d])=>'**'+publicName(d)+'**\n'+requirementText(key,divisionKey)+(d.requirementsUrl?'\n'+d.requirementsUrl:'')).join('\n\n');
- return new BrandEmbed().setColor(key==='animeAdventures'?0x8469ed:0xe65fa8).setTitle(brandEmojis.token('info')+' '+g.name+' | Guild Information').setDescription(brandEmojis.token('shield')+' **Divisions & Requirements**\n\n'+list+'\n\n'+brandEmojis.token('form')+' **How to Apply**\n• Select a division\n• Enter your Roblox username and timezone'+(key==='animeCrusadersX'?'\n• Answer whether you have participated in guild events. If yes, enter your Crusader Hunt and Sentry Onslaught kill counts':'')+'\n• Upload 1–5 unit screenshots\n• Press **Submit Application**').setFooter({text:'Hosted by Daenerys'});
 };
 const cardFile=async (kind,a)=>new AttachmentBuilder(await art(kind,a?{discord:a.user_id,username:a.username,game:game(a).name,division:applicationDivision(a),status:a.status.toUpperCase()}:{}),{name:kind==='panel'?'mohgs-recruitment.gif':kind==='draft'?'mohgs-draft.png':kind==='review'?'mohgs-review.png':'mohgs-application.png'});
 const reviewEmbed=a=>new BrandEmbed().setColor(a.status==='accepted'?0x42c889:a.status==='rejected'||a.status==='closed'?0xed6071:a.status==='review'?0xe9bb3e:0x4c9fff).setTitle((a.status==='pending'?'🕒':a.status==='review'?'🔎':a.status==='accepted'?'✅':'❌')+' Application #'+a.id+'  •  '+(a.status==='review'?'IN REVIEW':a.status.toUpperCase())).setDescription('👤 Applicant: <@'+a.user_id+'>\n📸 Screenshots: **'+(a.screenshot_count??pics(a.id).length)+'**\n🕒 Timezone: **'+(a.timezone||'Not set')+'**').addFields(...applicationFields(a)).setImage('attachment://mohgs-review.png').setFooter({text:'Hosted by Daenerys'});
@@ -212,16 +208,7 @@ async function resolve(a,status,reason,actor){
  await client.users.fetch(a.user_id).then(u=>u.send('Your '+game(a).name+' application was **'+status+'**.'+(reason?' Reason: '+reason:''))).catch(()=>{});
  return logged;
 }
-client.on('guildMemberUpdate',async(oldMember,newMember)=>{try{
- if(newMember.guild.id!==cfg.guildId||newMember.user.bot)return;
- const gained=[...WELCOME_ROLES,...Object.values(cfg.games).map(g=>g.roleId).filter(Boolean)].some(id=>!oldMember.roles.cache.has(id)&&newMember.roles.cache.has(id));
- if(!gained)return;
- const embed=new BrandEmbed().setColor(0x9872e7).setTitle('Welcome to MOHGS!')
- .setDescription('Hello and welcome to **MOHGS**!\n\nInterested in joining a guild for your selected games? Visit our [Guild Recruitment channel]('+RECRUITMENT_LINK+') and submit an application.')
- .setFooter({text:'MOHGS • Guild Recruitment'});
- await newMember.send({embeds:[embed]}).catch(e=>console.warn('Welcome DM not delivered:',e.message));
-}catch(err){console.error('Member welcome handler failed:',err);}
-});
+const notify=require('./notifications')({client,cfg,db,recruitmentUrl:RECRUITMENT_LINK});
 const sharp=require('sharp');
 const MAX_IMAGE_BYTES=10*1024*1024;
 async function downloadImage(file){
@@ -233,7 +220,12 @@ async function downloadImage(file){
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_IMAGE_BYTES){await reader.cancel();throw Error('Image exceeds 10 MB.');}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
  return sharp(Buffer.concat(chunks,size),{limitInputPixels:25000000}).rotate().resize({width:2000,height:2000,fit:'inside',withoutEnlargement:true}).webp({quality:84}).toBuffer();
 }
-client.on('messageCreate',async m=>{try{if(!m.guild||m.guild.id!==cfg.guildId||m.author.bot)return;const a=db.prepare("SELECT * FROM applications WHERE channel_id=? AND status='draft'").get(m.channel.id);if(!a||a.user_id!==m.author.id||Date.now()-a.created_at>=DRAFT_LIFETIME)return;db.prepare("UPDATE applications SET draft_activity_at=?,draft_reminded_at=NULL WHERE id=? AND status='draft'").run(Date.now(),a.id);let saved=0;for(const file of m.attachments.values()){if(!file.contentType?.startsWith('image/')||pics(a.id).length>=5)continue;try{const bytes=await downloadImage(file);if(get(a.id)?.status!=='draft'||busyApplications.has(a.id)||pics(a.id).length>=5)break;const dir='data/images/'+a.id;fs.mkdirSync(dir,{recursive:true});const dest=path.join(dir,file.id+'.webp');fs.writeFileSync(dest,bytes);db.prepare('INSERT INTO images(application_id,filename,filepath) VALUES(?,?,?)').run(a.id,file.name,dest);saved++;}catch(e){await m.reply(e.message);}}
+client.on('messageCreate',async m=>{try{if(!m.guild||m.guild.id!==cfg.guildId||m.author.bot)return;
+ if(m.member&&isReviewer(m,{game:'linkStart',division:'main'})){
+  const ticket=db.prepare("SELECT * FROM applications WHERE ticket_id=? AND game='linkStart' AND status='review' AND review_started_at IS NULL").get(m.channel.id);
+  if(ticket&&ticket.user_id!==m.author.id&&Date.now()-ticket.submitted_at<TICKET_LIFETIME)await notify.opened(ticket);
+ }
+ const a=db.prepare("SELECT * FROM applications WHERE channel_id=? AND status='draft'").get(m.channel.id);if(!a||a.user_id!==m.author.id||Date.now()-a.created_at>=DRAFT_LIFETIME)return;db.prepare("UPDATE applications SET draft_activity_at=?,draft_reminded_at=NULL WHERE id=? AND status='draft'").run(Date.now(),a.id);let saved=0;for(const file of m.attachments.values()){if(!file.contentType?.startsWith('image/')||pics(a.id).length>=5)continue;try{const bytes=await downloadImage(file);if(get(a.id)?.status!=='draft'||busyApplications.has(a.id)||pics(a.id).length>=5)break;const dir='data/images/'+a.id;fs.mkdirSync(dir,{recursive:true});const dest=path.join(dir,file.id+'.webp');fs.writeFileSync(dest,bytes);db.prepare('INSERT INTO images(application_id,filename,filepath) VALUES(?,?,?)').run(a.id,file.name,dest);saved++;}catch(e){await m.reply(e.message);}}
  if(saved){
   const count=pics(a.id).length;
   await m.channel.send({content:'**'+count+'/5 screenshots received.** Press **Submit Application** to finish. This draft expires one hour after it was opened.',allowedMentions:{parse:[]}}).catch(console.error);
@@ -246,12 +238,16 @@ if((i.isChatInputCommand()&&i.commandName==='createguild')||i.customId?.startsWi
 if(i.isChatInputCommand()&&i.commandName==='recruitmentsetup')return await configure(i);
 if((i.isChatInputCommand()&&['guildmanagement','guildsetroblox','guildsettimezone','guildprofile'].includes(i.commandName))||i.customId?.startsWith('mg:')){await guildManager.handle(i);return;}
 if(i.isChatInputCommand()&&i.commandName==='statistic'){await statistics.show(i);return;}
-if(i.isChatInputCommand()&&(i.commandName==='createguildapp'||i.commandName==='panel')){if(!i.memberPermissions.has(PermissionFlagsBits.Administrator))return i.reply({content:'Admins only',ephemeral:true});await i.deferReply({ephemeral:true});await i.channel.send({embeds:[panelEmbed()],files:[await cardFile('panel')],components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary),button('guildinfo','📋 Requirements',ButtonStyle.Secondary))]});return i.editReply('Recruitment panel posted successfully.');}
-if(i.isButton()&&i.customId==='guildinfo'||i.isStringSelectMenu()&&i.customId==='guildinfo:choose'){
- const games=available(i),key=i.values?.[0]||games[0]?.[0];
- const payload=!eligible(i,key)?{content:roleNotice,components:[],embeds:[]}:
-  {content:null,embeds:[infoEmbed(key)],components:games.length>1?[gameMenu(games,'guildinfo:choose')]:[]};
- return i.isButton()?i.reply({...payload,ephemeral:true}):i.update(payload);
+if(i.isChatInputCommand()&&(i.commandName==='createguildapp'||i.commandName==='panel')){if(!i.memberPermissions.has(PermissionFlagsBits.Administrator))return i.reply({content:'Admins only',ephemeral:true});await i.deferReply({ephemeral:true});await i.channel.send({embeds:[panelEmbed()],files:[await cardFile('panel')],components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary))]});return i.editReply('Recruitment panel posted successfully.');}
+if(i.isButton()&&i.customId==='private-close'){
+ await i.deferUpdate();
+ return i.deleteReply();
+}
+if(i.isButton()&&i.customId==='guildinfo')return i.reply({content:'Press Apply to view the information for your division.',ephemeral:true});
+if(i.isButton()&&i.customId.startsWith('divback:')){
+ const key=i.customId.split(':')[1];
+ if(key==='linkStart')return i.update({content:roleNotice,components:[]});
+ return await chooseGame(i,key,false);
 }
 if(i.isButton()&&['apply','notread'].includes(i.customId)||i.isStringSelectMenu()&&i.customId==='choosegame'){
  const existing=active(i.user.id);
@@ -276,13 +272,16 @@ if(/^(choosediv|read|guild-events|name):/.test(i.customId)){
 
 
 
-if(i.isStringSelectMenu()&&i.customId.startsWith('choosediv:')){const g=i.customId.split(':')[1],d=i.values[0],v=cfg.games[g].divisions[d];if(!v||v.assignmentOnly||isFull(g,d))return i.update({content:'This division is currently full and is not accepting applications.',components:[]});return i.update({content:say('📋 Requirements for **'+publicName(v)+'**\n\n'+requirementText(g,d)+(v.requirementsUrl?'\n'+v.requirementsUrl:'')+'\n\nPlease confirm that you have read the requirements.'),components:[row(button('read:'+g+':'+d,'Continue',ButtonStyle.Success),button('notread','Go Back'))]});}
+if((i.isStringSelectMenu()&&i.customId.startsWith('choosediv:'))||(i.isButton()&&i.customId.startsWith('reqback:'))){
+ const [,g,previous]=i.customId.split(':'),d=previous||i.values[0];
+ if(!eligible(i,g)||g==='linkStart')return i.update({content:roleNotice,components:[row(closePanel())]});
+ const v=cfg.games[g].divisions[d];if(!v||v.assignmentOnly||isFull(g,d))return i.update({content:'This division is currently full and is not accepting applications.',components:[row(backPanel('divback:'+g),closePanel())]});return i.update({content:say('📋 Requirements for **'+publicName(v)+'**\n\n'+requirementText(g,d)+(v.requirementsUrl?'\n'+v.requirementsUrl:'')+'\n\nPlease confirm that you have read the requirements.'),components:[row(button('read:'+g+':'+d,'Continue',ButtonStyle.Success),backPanel('divback:'+g),closePanel())]});}
 
 if(i.isButton()&&(i.customId.startsWith('read:')||i.customId.startsWith('guild-events:'))){
  const [step,g,d,answer]=i.customId.split(':');
  if(!cfg.games[g]?.divisions[d]||cfg.games[g].divisions[d].assignmentOnly||isFull(g,d))return i.reply({content:'This division is not accepting applications.',ephemeral:true});
  const existing=active(i.user.id);if(existing)return i.reply({...activeMessage(existing,i.guildId),ephemeral:true});
- if(g==='animeCrusadersX'&&step==='read')return i.update({content:say('🎮 **Guild Event Experience**\n\nHave you participated in guild events before, such as **Crusader Hunt** or **Sentry Onslaught**?\n\nIf you have never participated, select No. You can still apply.'),components:[row(button('guild-events:'+g+':'+d+':yes','Yes',ButtonStyle.Success),button('guild-events:'+g+':'+d+':no','No',ButtonStyle.Secondary),button('notread','Go Back'))]});
+ if(g==='animeCrusadersX'&&step==='read')return i.update({content:say('🎮 **Guild Event Experience**\n\nHave you participated in guild events before, such as **Crusader Hunt** or **Sentry Onslaught**?\n\nIf you have never participated, select No. You can still apply.'),components:[row(button('guild-events:'+g+':'+d+':yes','Yes',ButtonStyle.Success),button('guild-events:'+g+':'+d+':no','No',ButtonStyle.Secondary),backPanel('reqback:'+g+':'+d),closePanel())]});
  if(step==='guild-events'&&(g!=='animeCrusadersX'||!['yes','no'].includes(answer)))return i.reply({content:'Please start a new application.',ephemeral:true});
  const modal=new ModalBuilder().setCustomId('name:'+g+':'+d+(g==='animeCrusadersX'?':'+answer:'')).setTitle('Guild Application');
  modal.addComponents(row(new TextInputBuilder().setCustomId('username').setLabel('Roblox username').setStyle(TextInputStyle.Short).setRequired(true)),row(new TextInputBuilder().setCustomId('timezone').setLabel('Timezone (example: GMT+3)').setPlaceholder('GMT+3').setStyle(TextInputStyle.Short).setMinLength(4).setMaxLength(9).setRequired(true)));
@@ -305,7 +304,7 @@ const parts=i.customId.split(':'),action=parts[0],id=Number(action==='reason'?pa
 if((a.status==='draft'&&Date.now()-a.created_at>=DRAFT_LIFETIME)||( ['pending','review'].includes(a.status)&&Date.now()-(a.submitted_at??a.created_at)>=TICKET_LIFETIME))return i.reply({content:'This application has expired and will be removed automatically.',ephemeral:true});
 if(['cancel','submit','open','confirm','reason','move'].includes(action)){if(busyApplications.has(id))return i.reply({content:'This application is being processed. Try again.',ephemeral:true});busyApplications.add(id);lockedId=id;}
 if(action==='cancel'){if(i.user.id!==a.user_id||a.status!=='draft'||i.channelId!==a.channel_id)return i.reply({content:'You cannot perform this action.',ephemeral:true});db.prepare("UPDATE applications SET status='cancelled' WHERE id=?").run(id);await i.reply({content:'Application cancelled.',ephemeral:true});await clearApplicantRole(a).catch(e=>console.warn('Applicant role cleanup failed:',e.message));return deleteQueuedChannel(a.channel_id);}
-if(action==='submit'){if(!eligible(i,a.game))return i.reply({content:roleNotice,ephemeral:true});if(i.user.id!==a.user_id||a.status!=='draft'||i.channelId!==a.channel_id)return i.reply({content:'You cannot perform this action.',ephemeral:true});if(!pics(id).some(p=>fs.existsSync(p.filepath)))return i.reply({content:'Upload at least one screenshot first.',ephemeral:true});await i.deferReply({ephemeral:true});const review=await client.channels.fetch(game(a).reviewChannelId);const submittedAt=Date.now(),count=pics(id).filter(p=>fs.existsSync(p.filepath)).length;const current={...a,status:'pending',submitted_at:submittedAt,screenshot_count:count};const msg=await review.send(await reviewPayload(current));try{db.prepare("UPDATE applications SET status='pending',submitted_at=?,screenshot_count=?,review_id=? WHERE id=?").run(submittedAt,count,msg.id,id);}catch(e){await msg.delete().catch(()=>{});throw e;}queueChannel(a.channel_id);await i.editReply(say('✅ Application submitted successfully. The recruitment team will review it within 24 hours, or it will expire.')).catch(()=>{});return deleteQueuedChannel(a.channel_id);}
+if(action==='submit'){if(!eligible(i,a.game))return i.reply({content:roleNotice,ephemeral:true});if(i.user.id!==a.user_id||a.status!=='draft'||i.channelId!==a.channel_id)return i.reply({content:'You cannot perform this action.',ephemeral:true});if(!pics(id).some(p=>fs.existsSync(p.filepath)))return i.reply({content:'Upload at least one screenshot first.',ephemeral:true});await i.deferReply({ephemeral:true});const review=await client.channels.fetch(game(a).reviewChannelId);const submittedAt=Date.now(),count=pics(id).filter(p=>fs.existsSync(p.filepath)).length;const current={...a,status:'pending',submitted_at:submittedAt,screenshot_count:count};const msg=await review.send(await reviewPayload(current));try{db.prepare("UPDATE applications SET status='pending',submitted_at=?,screenshot_count=?,review_id=? WHERE id=?").run(submittedAt,count,msg.id,id);}catch(e){await msg.delete().catch(()=>{});throw e;}queueChannel(a.channel_id);await notify.submitted(get(id));await i.editReply(say('✅ Application submitted successfully. The recruitment team will review it within 24 hours, or it will expire.')).catch(()=>{});return deleteQueuedChannel(a.channel_id);}
 const allowed=i.memberPermissions.has(PermissionFlagsBits.Administrator)||reviewStaffRoles(a).some(role=>i.member.roles.cache.has(role));if(a.game==='linkStart'&&(!isReviewer(i,a)||i.user.id===a.user_id))return i.reply({content:'Only another Link Start captain or officer can review this ticket.',ephemeral:true});if(!allowed)return i.reply({content:'Only authorized recruitment staff can perform this action.',ephemeral:true});
 if(action==='units'||action==='unitpage'){if(!['pending','review'].includes(a.status))return i.reply({content:'Screenshots unavailable.',ephemeral:true});const page=unitPage(id,action==='unitpage'?Number(parts[2]):0);if(!page)return i.reply({content:'No screenshots uploaded.',ephemeral:true});if(action==='unitpage')return i.update({...page,attachments:[],allowedMentions:{parse:[]}});return i.reply({...page,ephemeral:true,allowedMentions:{parse:[]}});}
 if(action==='watch'){
@@ -319,9 +318,10 @@ if(action==='watch'){
   for(const role of roleIds)await ch.permissionOverwrites.edit(role,{ViewChannel:true,ReadMessageHistory:true});
  }
  if(!ch.permissionsFor(i.member)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory]))return i.editReply('Ticket access is blocked by channel permissions. Contact an administrator.');
+ if(a.game==='linkStart')await notify.opened(a);
  return i.editReply(channelLinkReply(i.guildId,ch.id,a.captain_id?'**Currently reviewing:** <@'+a.captain_id+'>':'**Link Start application**','Go to Ticket'));
 }
-if(action==='open'){if(a.status!=='pending')return i.reply({content:'This application is already being reviewed or is no longer active.',ephemeral:true});await i.deferReply({ephemeral:true});const category=await i.guild.channels.fetch(cfg.ticketCategoryId).catch(()=>null);if(!category||category.type!==ChannelType.GuildCategory)throw Error('Configured ticket category is missing or is not a category');let ch;try{ch=await i.guild.channels.create({name:'ticket-'+id,type:ChannelType.GuildText,parent:category.id,permissionOverwrites:[{id:i.guild.roles.everyone.id,type:0,deny:[PermissionFlagsBits.ViewChannel]},{id:a.user_id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...(await staffOverwrites(i.guild,a)),{id:i.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.SendMessages]}]});await ch.send({content:'<@'+a.user_id+'> <@'+i.user.id+'>',embeds:[embed({...a,status:'review'})],components:[row(button('accept:'+id,'Accept & Assign Roles',ButtonStyle.Success),button('reject:'+id,'Reject',ButtonStyle.Danger),button('transfer:'+id,'Transfer').setDisabled(Object.entries(game(a).divisions).filter(([key,d])=>key!==a.division&&!d.assignmentOnly&&!isFull(a.game,key)).length===0),button('close:'+id,'Close'))]});db.prepare("UPDATE applications SET status='review',ticket_id=?,captain_id=?,ticket_opened_at=?,ticket_warned_at=NULL,captain_reminded_at=NULL WHERE id=?").run(ch.id,i.user.id,Date.now(),id);}catch(e){await deleteQueuedChannel(ch?.id);throw e;}await refresh(get(id));const ticketShots=screenshotPayload(id);for(let n=0;n<ticketShots.files.length;n++)await ch.send({embeds:[ticketShots.embeds[n]],files:[ticketShots.files[n]],allowedMentions:{parse:[]}}).catch(e=>console.warn('Ticket screenshot failed:',id,e.message));return i.editReply(channelLinkReply(i.guildId,ch.id,'**Review ticket opened.**\nYou can now review the application.','Go to Ticket'));}
+if(action==='open'){if(a.status!=='pending')return i.reply({content:'This application is already being reviewed or is no longer active.',ephemeral:true});await i.deferReply({ephemeral:true});const category=await i.guild.channels.fetch(cfg.ticketCategoryId).catch(()=>null);if(!category||category.type!==ChannelType.GuildCategory)throw Error('Configured ticket category is missing or is not a category');let ch;try{ch=await i.guild.channels.create({name:'ticket-'+id,type:ChannelType.GuildText,parent:category.id,permissionOverwrites:[{id:i.guild.roles.everyone.id,type:0,deny:[PermissionFlagsBits.ViewChannel]},{id:a.user_id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...(await staffOverwrites(i.guild,a)),{id:i.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.SendMessages]}]});await ch.send({content:'<@'+a.user_id+'> <@'+i.user.id+'>',embeds:[embed({...a,status:'review'})],components:[row(button('accept:'+id,'Accept & Assign Roles',ButtonStyle.Success),button('reject:'+id,'Reject',ButtonStyle.Danger),button('transfer:'+id,'Transfer').setDisabled(Object.entries(game(a).divisions).filter(([key,d])=>key!==a.division&&!d.assignmentOnly&&!isFull(a.game,key)).length===0),button('close:'+id,'Close'))]});db.prepare("UPDATE applications SET status='review',ticket_id=?,captain_id=?,ticket_opened_at=?,ticket_warned_at=NULL,captain_reminded_at=NULL WHERE id=?").run(ch.id,i.user.id,Date.now(),id);}catch(e){await deleteQueuedChannel(ch?.id);throw e;}await notify.opened(get(id));await refresh(get(id));const ticketShots=screenshotPayload(id);for(let n=0;n<ticketShots.files.length;n++)await ch.send({embeds:[ticketShots.embeds[n]],files:[ticketShots.files[n]],allowedMentions:{parse:[]}}).catch(e=>console.warn('Ticket screenshot failed:',id,e.message));return i.editReply(channelLinkReply(i.guildId,ch.id,'**Review ticket opened.**\nYou can now review the application.','Go to Ticket'));}
 if(a.status!=='review'||i.channelId!==a.ticket_id)return i.reply({content:'This review ticket is no longer active.',ephemeral:true});
 // All authorized division reviewers can resolve the shared ticket.
 if(action==='accept'||action==='dest'){
@@ -389,7 +389,7 @@ async function cleanupApplications(){
     if(!changed.changes)continue;
     await clearApplicantRole(a);
     await deleteExpiredArtifacts(a);
-    await client.users.fetch(a.user_id).then(u=>u.send('Your guild application expired. You may submit a new application.')).catch(()=>{});
+    await notify.expired(a);
     const log=await client.channels.fetch(game(a).logsChannelId).catch(()=>null);
     await log?.send({embeds:[new BrandEmbed().setColor(0xed6071).setTitle('Application auto-closed #'+a.id).setDescription('Applicant: <@'+a.user_id+'>\nDivision: '+publicName(div(a))+'\nReason: '+reason)],allowedMentions:{parse:[]}}).catch(()=>{});
    }catch(e){console.error('Application expiry failed:',a.id,e);}
@@ -453,20 +453,32 @@ async function remindOpenTickets(){
 }
 client.on('guildCreate',async guild=>{try{if(guild.id!==cfg.guildId){console.warn('Leaving unauthorized server:',guild.id);await guild.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}catch(err){console.error('guildCreate handler failed:',err);}});
 async function refreshPanels(guild){
- const targets=new Set([cfg.applicationChannelId,RECRUITMENT_LINK.split('/').pop()]);
+ const targets=new Set([RECRUITMENT_LINK.split('/').pop(),cfg.applicationChannelId]);
+ let found=0,updated=0,artwork;
  for(const channelId of targets){
   try{
    const channel=await guild.channels.fetch(channelId);
    const messages=await channel.messages.fetch({limit:50});
    for(const msg of messages.values()){
     if(msg.author.id!==client.user.id||msg.components.length!==1)continue;
-    if(msg.components[0].components.map(c=>c.customId).join(',')!=='apply,guildinfo')continue;
-    if(msg.components[0].components[0].emoji?.name==='dt_gem_ticket'||brandEmojis.ready()!==18)continue;
-    const embeds=msg.embeds.map(e=>EmbedBuilder.from(e).setTitle(panelEmbed().data.title));
-    await msg.edit({embeds,components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary),button('guildinfo','📋 Requirements'))]});
+    const ids=msg.components[0].components.map(c=>c.customId).join(',');
+    if(ids!=='apply,guildinfo'&&ids!=='apply')continue;
+    found++;
+    if(ids==='apply'&&msg.components[0].components[0].emoji?.name==='dt_gem_ticket')continue;
+    const files=[];
+    if(ids==='apply,guildinfo'){
+     try{
+      artwork??=await art('panel');
+      files.push(new AttachmentBuilder(artwork,{name:'mohgs-recruitment.gif'}));
+     }catch(e){console.warn('Retaining previous panel artwork:',e.message);}
+    }
+    await msg.edit({embeds:[panelEmbed()],components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary))],
+     ...(files.length?{attachments:[],files}:{})});
+    updated++;
    }
   }catch(e){console.warn('Panel refresh skipped:',channelId,e.message);}
  }
+ console.log('Recruitment panels found:',found,'updated:',updated);
 }
 client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}setInterval(()=>cleanupApplications().catch(console.error),60*1000);const cleaned=cleanupApplications().catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);setInterval(()=>{try{db.pragma('optimize');db.pragma('wal_checkpoint(PASSIVE)');}catch(e){console.warn('SQLite maintenance:',e.message);}},24*60*60*1000);const guild=await client.guilds.fetch(cfg.guildId);Promise.all([cleaned,brandEmojis.install(guild)]).then(()=>Promise.all([refreshPanels(guild),refreshExistingReviewButtons()])).catch(console.error);await guild.commands.set([guilds.command,setup.command,{name:'createguildapp',description:'Post a guild application panel in this channel',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'panel',description:'Post recruitment panel (legacy)',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'guildmanagement',description:'Manage members of your assigned guild division'},
 {name:'guildprofile',description:'View an illustrated MOHGS division member profile',options:[{name:'member',description:'Member to view (defaults to yourself)',type:6,required:false},{name:'game',description:'Show profile for a specific game',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},

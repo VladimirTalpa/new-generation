@@ -107,10 +107,10 @@ const art = async (kind, details={}) => {
   const title=isPanel?'GUILD RECRUITMENT':isDraft?'APPLICATION PORTAL':'GUILD APPLICATION';
   const subtitle=isPanel?'YOUR NEXT ADVENTURE STARTS HERE':isDraft?'YOUR PRIVATE APPLICATION':'MOHGS RECRUITMENT REVIEW';
   const rows=isPanel?[
-    ['01  SELECT','Choose game & division','game'],
-    ['02  PROFILE','Roblox name & timezone','user'],
-    ['03  SCREENSHOTS','Upload 1–5 unit screenshots','camera'],
-    ['04  SUBMIT','Submit for review','check']
+    ['01  APPLY','Select your game role','game'],
+    ['02  PROFILE','Complete your application','user'],
+    ['03  SCREENSHOTS','Only if requested','camera'],
+    ['04  REVIEW','Watch your DMs','check']
   ]:isDraft?[
     ['ROBLOX USERNAME',details.username,'user'],
     ['GAME',details.game],

@@ -51,7 +51,8 @@ module.exports=({client,cfg,db})=>{
  const btn=(id,label,icon,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('mg:'+id).setLabel(label).setEmoji(brand.icon(icon)).setStyle(style);
  const row=(...items)=>new ActionRowBuilder().addComponents(...items);
  const missing=(i,e,m)=>!roblox(i.guild.id,e,m.id)||!timezone(i.guild.id,e,m.id);
- const back=e=>btn('home:'+key(e),'Dashboard','shield');
+ const back=e=>btn('home:'+key(e),'Back','back');
+ const close=()=>new ButtonBuilder().setCustomId('private-close').setLabel('Close').setEmoji(brand.icon('cross')).setStyle(ButtonStyle.Secondary);
  const simple=(embed,components)=>({content:'',embeds:[embed],components,attachments:[],allowedMentions:{parse:[]}});
  async function home(i,e){
    const members=await divisionMembers(i,e);
@@ -59,10 +60,10 @@ module.exports=({client,cfg,db})=>{
    const title=e.d.name+'  •  '+e.g.name;
    const view=await panel('manage',title,brand.token('user')+'  **'+members.length+'** members     '+brand.token('info')+'  **'+gaps+'** incomplete profiles');
    const actions=[btn('stats:'+key(e),'Statistics','chart'),btn('refresh:'+key(e),'Refresh','refresh')];
-   if(entries(i).length>1)actions.push(btn('switch:'+key(e),'Switch guild','arrow'));
+   if(entries(i).length>1)actions.push(btn('switch:'+key(e),'Back','back'));
    return {...view,content:'',components:[
     row(btn('list:'+key(e)+':0','Members','user',ButtonStyle.Primary),btn('search:'+key(e),'Search','search'),btn('missing:'+key(e)+':0','Missing info','info')),
-    row(...actions)]};
+    row(...actions,close())]};
  }
  async function picker(i,page=0){
    const allowed=entries(i);
@@ -72,6 +73,7 @@ module.exports=({client,cfg,db})=>{
    const components=[row(new StringSelectMenuBuilder().setCustomId('mg:division').setPlaceholder('Choose your guild')
     .addOptions(allowed.slice(page*25,page*25+25).map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),description:e.d.section||'Custom guild',value:key(e)}))))];
    if(allowed.length>25)components.push(row(btn('picker:'+Math.max(0,page-1),'Previous','back').setDisabled(!page),btn('picker:'+(page+1),'Next','arrow').setDisabled((page+1)*25>=allowed.length)));
+   components.push(row(close()));
    return {...await panel('manage','Your guilds','Choose the roster you want to manage.'),content:'',components};
  }
  async function render(i,e,page=0,mode='list',query=''){
@@ -97,7 +99,7 @@ module.exports=({client,cfg,db})=>{
     const next=page+delta;
     nav.push(btn(mode+':'+key(e)+':'+next+':'+query,delta<0?'Previous':'Next',delta<0?'back':'arrow').setDisabled(next<0||next>=pages));
    }
-   components.push(row(...nav));
+   components.push(row(...nav,close()));
    return simple(embed,components);
  }
  async function selfProfile(i){
@@ -160,6 +162,7 @@ module.exports=({client,cfg,db})=>{
    }
    if(!i.customId?.startsWith('mg:'))return false;
    const parts=i.customId.split(':');const action=parts[1];
+   if(action==='dismiss'){await i.deferUpdate();return i.deleteReply();}
    if(action==='picker'){await i.deferUpdate();return i.editReply(await picker(i,Number(parts[2])));}
    if(action==='division'){
      const [g,d]=i.values[0].split(':');const e=find(g,d);
@@ -216,7 +219,7 @@ module.exports=({client,cfg,db})=>{
        data.push(['Missing Roblox',members.filter(m=>!roblox(i.guild.id,e,m.id)).length],['Missing timezone',members.filter(m=>!timezone(i.guild.id,e,m.id)).length]);
        const embed=new EmbedBuilder().setColor(0x9480ed).setTitle(brand.token('chart')+' '+e.d.name+' • '+members.length+' total')
          .addFields(data.map(([name,n])=>({name,value:String(n),inline:true})));
-       return i.editReply(simple(embed,[row(back(e),btn('missing:'+key(e)+':0','Missing info','info'))]));
+       return i.editReply(simple(embed,[row(back(e),btn('missing:'+key(e)+':0','Missing info','info'),close())]));
      }
      return i.editReply(await render(i,e,Number(parts[4])||0,action==='page'?'list':action,query));
    }
@@ -227,7 +230,7 @@ module.exports=({client,cfg,db})=>{
        new ButtonBuilder().setCustomId('mg:nickname:'+key(e)+':'+id).setLabel('Set Roblox Username').setEmoji(brand.icon('game')).setStyle(ButtonStyle.Primary),
        new ButtonBuilder().setCustomId('mg:timezone:'+key(e)+':'+id).setLabel('Set Timezone').setEmoji(brand.icon('clock')).setStyle(ButtonStyle.Secondary),
        new ButtonBuilder().setCustomId('mg:remove:'+key(e)+':'+id).setLabel('Remove from Division').setEmoji(brand.icon('cross')).setStyle(ButtonStyle.Danger).setDisabled(!canRemove(i,e,member)),
-       new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setEmoji(brand.icon('back')).setStyle(ButtonStyle.Secondary)
+       btn('dismiss','Back','back'),close()
      )],ephemeral:true,allowedMentions:{parse:[]}});
    }
    if(action==='nickname'){
