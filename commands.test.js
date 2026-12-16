@@ -48,3 +48,23 @@ test('private guide restricts division choices and rechecks permissions',async t
  cache.delete(sub1.divisionRoleId);
  assert.match((await manager.handle(choose)).content,/denied/);
 });
+
+test('review guide links to the current review channels, including Link Start overrides',async()=>{
+ const live=structuredClone(cfg);
+ live.games.linkStart.reviewChannelId='123456789012345678';
+ const option=commands(live).find(c=>c.name==='embed').options[0].choices.find(c=>c.value==='reviews');
+ let sent;
+ await postPanel({memberPermissions:{has:()=>true},options:{getString:()=>option.value},
+  deferReply:async p=>assert.ok(p.ephemeral),editReply:async()=>{},
+  channel:{send:async p=>{sent=p;return {url:'link'}}}},null,live);
+ const links=sent.components[0].toJSON().components;
+ assert.equal(links.length,3);
+ for(const game of Object.values(live.games)){
+  const link=links.find(b=>b.label===game.name);
+  assert.equal(link.style,5);
+  assert.equal(link.url,'https://discord.com/channels/'+live.guildId+'/'+game.reviewChannelId);
+ }
+ assert.ok(sent.files?.length);
+ assert.match(sent.embeds[0].toJSON().description,/24 hours after submission/);
+ assert.deepEqual(sent.allowedMentions.parse,[]);
+});

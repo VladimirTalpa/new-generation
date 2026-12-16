@@ -4,6 +4,7 @@ Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and *
 
 ## Features
 - One public recruitment panel: `/embed type:Guild Recruitment` (administrator only)
+- Use `/embed` → **Recruitment Guide • Captains** in a staff channel for ticket instructions and direct links to the three review channels. Repost after changing a review channel.
 - Post `/embed type:Captain Guide` in a staff channel. Buttons open private division management, incomplete profiles or guild creation. Only administrators can publish panels.
 - Use `/profile`, `/roblox`, `/timezone` and `/stats` for profiles and statistics.
 - Game and division selection, requirements confirmation, mandatory Roblox username
