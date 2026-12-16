@@ -1,9 +1,11 @@
+const brand=require('./brand-emojis');
+const {panel}=require('./panels');
 const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,AttachmentBuilder}=require('discord.js');
 const {art}=require('./visuals');
 const {normalizeTimezone}=require('./timezone');
 const PAGE=10;
 module.exports=({client,cfg,db})=>{
- const all=Object.entries(cfg.games).flatMap(([gameKey,g])=>Object.entries(g.divisions).map(([divisionKey,d])=>({gameKey,divisionKey,g,d})));
+ const all=()=>Object.entries(cfg.games).flatMap(([gameKey,g])=>Object.entries(g.divisions).map(([divisionKey,d])=>({gameKey,divisionKey,g,d})));
  db.exec('CREATE TABLE IF NOT EXISTS guild_member_profiles (guild_id TEXT NOT NULL, game TEXT NOT NULL, user_id TEXT NOT NULL, roblox_username TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(guild_id,game,user_id))');
  const columns=db.prepare('PRAGMA table_info(guild_member_profiles)').all().map(c=>c.name);
  if(!columns.includes('timezone'))db.exec('ALTER TABLE guild_member_profiles ADD COLUMN timezone TEXT');
@@ -33,11 +35,11 @@ module.exports=({client,cfg,db})=>{
  const permitted=(i,entry)=>{
    const r=roles(i);if(!r)return false;
    const staff=r.has(entry.d.captainRoleId)||r.has(entry.d.officerRoleId);
-   return staff&&r.has(entry.d.divisionRoleId);
+   return staff&&(r.has(entry.d.divisionRoleId)||(entry.d.createdBy===i.user.id&&r.has(entry.d.captainRoleId)));
  };
- const entries=i=>all.filter(e=>permitted(i,e));
- const uniqueEntries=i=>entries(i);
- const find=(g,d)=>all.find(e=>e.gameKey===g&&e.divisionKey===d);
+ const entries=i=>all().filter(e=>permitted(i,e));
+
+ const find=(g,d)=>all().find(e=>e.gameKey===g&&e.divisionKey===d);
  const key=e=>e.gameKey+':'+e.divisionKey;
  const memberRank=(m,e)=>m.roles.cache.has(e.d.captainRoleId)?'Captain':m.roles.cache.has(e.d.officerRoleId)?'Officer':'Member';
  const rankOrder={Captain:0,Officer:1,Member:2};
@@ -46,47 +48,60 @@ module.exports=({client,cfg,db})=>{
    await ensureRoster(i.guild);
    return [...i.guild.members.cache.values()].filter(m=>!m.user.bot&&m.roles.cache.has(e.d.divisionRoleId)).sort((a,b)=>rankOrder[memberRank(a,e)]-rankOrder[memberRank(b,e)]||a.displayName.localeCompare(b.displayName));
  };
- const nav=(e,page,total)=>new ActionRowBuilder().addComponents(
-   new ButtonBuilder().setCustomId('mg:page:'+key(e)+':'+Math.max(0,page-1)+':prev').setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
-   new ButtonBuilder().setCustomId('mg:page:'+key(e)+':'+Math.max(0,Math.min(Math.ceil(total/PAGE)-1,page+1))+':next').setLabel('Next').setStyle(ButtonStyle.Secondary).setDisabled((page+1)*PAGE>=total),
-   new ButtonBuilder().setCustomId('mg:refresh:'+key(e)+':'+page).setLabel('Refresh').setStyle(ButtonStyle.Secondary)
- );
- const render=async(i,e,page=0)=>{
+ const btn=(id,label,icon,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('mg:'+id).setLabel(label).setEmoji(brand.icon(icon)).setStyle(style);
+ const row=(...items)=>new ActionRowBuilder().addComponents(...items);
+ const missing=(i,e,m)=>!roblox(i.guild.id,e,m.id)||!timezone(i.guild.id,e,m.id);
+ const back=e=>btn('home:'+key(e),'Dashboard','shield');
+ const simple=(embed,components)=>({content:'',embeds:[embed],components,attachments:[],allowedMentions:{parse:[]}});
+ async function home(i,e){
    const members=await divisionMembers(i,e);
-   const totalPages=Math.max(1,Math.ceil(members.length/PAGE));
-   page=Math.min(Math.max(0,page),totalPages-1);
+   const gaps=members.filter(m=>missing(i,e,m)).length;
+   const title=e.d.name+'  •  '+e.g.name;
+   const view=await panel('manage',title,brand.token('user')+'  **'+members.length+'** members     '+brand.token('info')+'  **'+gaps+'** incomplete profiles');
+   const actions=[btn('stats:'+key(e),'Statistics','chart'),btn('refresh:'+key(e),'Refresh','refresh')];
+   if(entries(i).length>1)actions.push(btn('switch:'+key(e),'Switch guild','arrow'));
+   return {...view,content:'',components:[
+    row(btn('list:'+key(e)+':0','Members','user',ButtonStyle.Primary),btn('search:'+key(e),'Search','search'),btn('missing:'+key(e)+':0','Missing info','info')),
+    row(...actions)]};
+ }
+ async function picker(i,page=0){
+   const allowed=entries(i);
+   if(!allowed.length)return {content:'You need a captain or officer role and access to a division.',components:[],embeds:[],attachments:[]};
+   if(allowed.length===1)return home(i,allowed[0]);
+   page=Math.min(page,Math.ceil(allowed.length/25)-1);
+   const components=[row(new StringSelectMenuBuilder().setCustomId('mg:division').setPlaceholder('Choose your guild')
+    .addOptions(allowed.slice(page*25,page*25+25).map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),value:key(e)}))))];
+   if(allowed.length>25)components.push(row(btn('picker:'+Math.max(0,page-1),'Previous','back').setDisabled(!page),btn('picker:'+(page+1),'Next','arrow').setDisabled((page+1)*25>=allowed.length)));
+   return {...await panel('manage','Your guilds','Choose the roster you want to manage.'),content:'',components};
+ }
+ async function render(i,e,page=0,mode='list',query=''){
+   const all=await divisionMembers(i,e);
+   const members=all.filter(m=>mode==='missing'?missing(i,e,m):mode!=='results'||[m.id,m.displayName,m.user.username,roblox(i.guild.id,e,m.id)].some(x=>x&&x.toLowerCase().includes(query)));
+   const pages=Math.max(1,Math.ceil(members.length/PAGE));
+   page=Math.min(Math.max(0,page),pages-1);
    const shown=members.slice(page*PAGE,(page+1)*PAGE);
-   const missing=members.filter(m=>!roblox(i.guild.id,e,m.id)).length;
-   const lines=shown.map((m,j)=>{
+   const lines=shown.map(m=>{
      const username=roblox(i.guild.id,e,m.id);
-     return '**'+String(page*PAGE+j+1).padStart(2,'0')+'.** <@'+m.id+'>  ·  **'+memberRank(m,e)+'**  ·  '+(username?String.fromCharCode(96)+username+String.fromCharCode(96):'*Roblox not set*')+'  ·  '+(timezone(i.guild.id,e,m.id)||'GMT ?');
+     const tz=timezone(i.guild.id,e,m.id);
+     const extra=mode==='missing'?[!username&&'Roblox',!tz&&'timezone'].filter(Boolean).join(' + ')+' missing':username||'Roblox not set';
+     return '<@'+m.id+'>  ·  '+extra;
    });
-   const embed=new EmbedBuilder()
-     .setColor(0x9872e7)
-     .setAuthor({name:'MOHGS  •  GUILD MANAGEMENT'})
-     .setTitle(e.d.name)
-     .setDescription('**'+e.g.name+'**'+String.fromCharCode(10,10)+(lines.length?lines.join(String.fromCharCode(10)):'*No members found with this division role.*'))
-     .addFields(
-       {name:'Members',value:String(members.length),inline:true},
-       {name:'Staff',value:members.filter(m=>memberRank(m,e)==='Captain').length+' Captain(s) • '+members.filter(m=>memberRank(m,e)==='Officer').length+' Officer(s)',inline:true},
-       {name:'Roblox missing',value:String(missing),inline:true},
-       {name:'Page',value:(page+1)+' / '+totalPages,inline:true}
-     )
-     .setFooter({text:'Hosted by Daenerys'});
-   const components=[nav(e,page,members.length)];
-   if(shown.length)components.push(new ActionRowBuilder().addComponents(
-     new StringSelectMenuBuilder()
-       .setCustomId('mg:select:'+key(e)+':'+page)
-       .setPlaceholder('Manage a member  •  '+shown.length+' shown')
-       .addOptions(shown.map(m=>{
-         const username=roblox(i.guild.id,e,m.id);
-         return {label:m.displayName.slice(0,75),description:(memberRank(m,e)+' • '+(username?'Roblox: '+username:'Roblox not set')+' • '+(timezone(i.guild.id,e,m.id)||'GMT not set')).slice(0,100),value:m.id};
-       }))
-   ));
-   return {content:'',embeds:[embed],attachments:[],components,allowedMentions:{parse:[]}};
- };
+   const embed=new EmbedBuilder().setColor(0x9980ef).setTitle(brand.token('user')+' '+e.d.name+' • '+({missing:'Missing info',results:'Search results',list:'Members'})[mode])
+     .setDescription(lines.join('\n')||(mode==='missing'?'All profiles are complete.':'No members found.'))
+     .setFooter({text:members.length+' members  •  Page '+(page+1)+' / '+pages});
+   const components=[];
+   if(shown.length)components.push(row(new StringSelectMenuBuilder().setCustomId('mg:select:'+key(e)+':'+page)
+    .setPlaceholder('View a member').addOptions(shown.map(m=>({label:m.displayName.slice(0,75),description:(memberRank(m,e)+' • '+(roblox(i.guild.id,e,m.id)||'No Roblox name')+' • '+(timezone(i.guild.id,e,m.id)||'No timezone')).slice(0,100),value:m.id})))));
+   const nav=[back(e),btn('search:'+key(e),'Search','search')];
+   if(pages>1)for(const delta of [-1,1]){
+    const next=page+delta;
+    nav.push(btn(mode+':'+key(e)+':'+next+':'+query,delta<0?'Previous':'Next',delta<0?'back':'arrow').setDisabled(next<0||next>=pages));
+   }
+   components.push(row(...nav));
+   return simple(embed,components);
+ }
  async function selfProfile(i){
-   const memberships=all.filter(e=>i.member?.roles?.cache?.has(e.d.divisionRoleId));
+   const memberships=all().filter(e=>i.member?.roles?.cache?.has(e.d.divisionRoleId));
    if(!memberships.length)return i.reply({content:'You must have a division role to update your guild profile.',ephemeral:true});
    const games=[...new Set(memberships.map(e=>e.gameKey))];
    const requested=i.options.getString('game');
@@ -114,7 +129,7 @@ module.exports=({client,cfg,db})=>{
    const target=i.options.getUser('member')||i.user;
    const member=await i.guild.members.fetch(target.id).catch(()=>null);
    if(!member)return i.editReply('Member not found on this server.');
-   const memberships=all.filter(e=>member.roles.cache.has(e.d.divisionRoleId));
+   const memberships=all().filter(e=>member.roles.cache.has(e.d.divisionRoleId));
    if(!memberships.length)return i.editReply('This member does not have a configured guild division role.');
    const requested=i.options.getString('game');
    const matches=requested?memberships.filter(e=>e.gameKey===requested):memberships;
@@ -125,7 +140,7 @@ module.exports=({client,cfg,db})=>{
    const joined=member.joinedTimestamp?'<t:'+Math.floor(member.joinedTimestamp/1000)+':D>':'Unknown';
    const image=await art('guildprofile',{display:member.displayName,username,timezone:tz,division:selected.d.name,game:selected.g.name});
    const embed=new EmbedBuilder().setColor(0x9872d9)
-     .setTitle('MOHGS  |  Guild Profile')
+     .setTitle(brand.token('shield')+' MOHGS  |  Guild Profile')
      .setDescription('<@'+target.id+'>  •  '+selected.g.name)
      .addFields(
        {name:'Member since',value:joined,inline:true},
@@ -140,16 +155,16 @@ module.exports=({client,cfg,db})=>{
    if(i.isChatInputCommand()&&i.commandName==='guildprofile')return showGuildProfile(i);
    if(i.isChatInputCommand()&&['guildsetroblox','guildsettimezone'].includes(i.commandName))return selfProfile(i);
    if(i.isChatInputCommand()&&i.commandName==='guildmanagement'){
-     await i.deferReply({ephemeral:true});const allowed=uniqueEntries(i);if(!allowed.length)return i.editReply({content:'Access denied: you need a captain/officer role AND your numbered division role. For a full roster, enable Server Members Intent in Discord Developer Portal.'});
-     if(allowed.length===1){await ensureRoster(i.guild);return i.editReply(await render(i,allowed[0]));}
-     return i.editReply({content:'You have access to more than one division. Select which one to manage:',components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('mg:division').setPlaceholder('Choose your division').addOptions(allowed.map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),value:key(e)}))))],ephemeral:true});
+     await i.deferReply({ephemeral:true});
+     return i.editReply(await picker(i));
    }
    if(!i.customId?.startsWith('mg:'))return false;
    const parts=i.customId.split(':');const action=parts[1];
+   if(action==='picker'){await i.deferUpdate();return i.editReply(await picker(i,Number(parts[2])));}
    if(action==='division'){
      const [g,d]=i.values[0].split(':');const e=find(g,d);
      if(!e||!permitted(i,e))return i.reply({content:'Access denied.',ephemeral:true});
-     await i.deferUpdate();await ensureRoster(i.guild);return i.editReply(await render(i,e));
+     await i.deferUpdate();await ensureRoster(i.guild);return i.editReply(await home(i,e));
    }
    if(action==='confirm'){
      const token=parts[2],pending=pendingRemovals.get(token);
@@ -175,25 +190,44 @@ module.exports=({client,cfg,db})=>{
      }
      const username=roblox(i.guild.id,e,id)||'Not recorded';
      let dmSent=false;
-     try{await member.send({embeds:[new EmbedBuilder().setColor(0xe45468).setTitle('MOHGS | Division Removal Notice').setDescription('You have been removed from **'+e.d.name+'** in **'+e.g.name+'**.').addFields({name:'Reason',value:reason}).setTimestamp()]});dmSent=true;}catch(err){console.warn('Unable to DM removed member',id,err.message);}
+     try{await member.send({embeds:[new EmbedBuilder().setColor(0xe45468).setTitle(brand.token('info')+' MOHGS | Division Removal Notice').setDescription('You have been removed from **'+e.d.name+'** in **'+e.g.name+'**.').addFields({name:'Reason',value:reason}).setTimestamp()]});dmSent=true;}catch(err){console.warn('Unable to DM removed member',id,err.message);}
      let logged=false;
      try{
        const log=await client.channels.fetch(e.g.logsChannelId);
-       await log.send({embeds:[new EmbedBuilder().setColor(0xe45468).setTitle('✦ Division Member Removed').addFields({name:'Member',value:'<@'+id+'> (`'+id+'`)'},{name:'Roblox username',value:username},{name:'Game / Division',value:e.g.name+' / '+e.d.name},{name:'Reason',value:reason},{name:'Removed by',value:'<@'+i.user.id+'> (`'+i.user.id+'`)'},{name:'Roles',value:'Division role removed'+(sharedRemoved?' • Shared member role removed':'')},{name:'DM notification',value:dmSent?'Sent':'Not delivered'}).setTimestamp()],allowedMentions:{parse:[]}});logged=true;
+       await log.send({embeds:[new EmbedBuilder().setColor(0xe45468).setTitle(brand.token('cross')+' Division Member Removed').addFields({name:'Member',value:'<@'+id+'> (`'+id+'`)'},{name:'Roblox username',value:username},{name:'Game / Division',value:e.g.name+' / '+e.d.name},{name:'Reason',value:reason},{name:'Removed by',value:'<@'+i.user.id+'> (`'+i.user.id+'`)'},{name:'Roles',value:'Division role removed'+(sharedRemoved?' • Shared member role removed':'')},{name:'DM notification',value:dmSent?'Sent':'Not delivered'}).setTimestamp()],allowedMentions:{parse:[]}});logged=true;
      }catch(err){console.error('Removal log failed',err);}
      return i.editReply({content:'Removed <@'+id+'> from **'+e.d.name+'**.\nReason: '+reason+'\nDM: '+(dmSent?'Sent':'Could not deliver')+' • Log: '+(logged?'Saved':'Failed'),components:[],allowedMentions:{parse:[]}});
    }
    const [g,d]=[parts[2],parts[3]],e=find(g,d);
    if(!e||!permitted(i,e))return i.reply({content:'Access denied for this division.',ephemeral:true});
-   if(action==='page'||action==='refresh'){await i.deferUpdate();if(action==='refresh')await ensureRoster(i.guild,true);const payload=await render(i,e,Number(parts[4])||0);return i.editReply(payload);}
+   if(action==='search'){
+     const field=new TextInputBuilder().setCustomId('query').setLabel('Discord name, ID or Roblox username').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(40).setRequired(true);
+     return i.showModal(new ModalBuilder().setCustomId('mg:results:'+key(e)).setTitle('Find a member').addComponents(row(field)));
+   }
+   if(['switch','home','refresh','stats','list','missing','results','page'].includes(action)){
+     const query=action==='results'?(i.isModalSubmit()?i.fields.getTextInputValue('query').trim().toLowerCase().slice(0,40):parts.slice(5).join(':')):'';
+     if(action==='results'&&!query)return i.reply({content:'Enter a name or ID.',ephemeral:true});
+     await i.deferUpdate();
+     if(action==='switch')return i.editReply(await picker(i));
+     if(action==='refresh'||action==='home')return i.editReply(await home(i,e));
+     if(action==='stats'){
+       const members=await divisionMembers(i,e);
+       const data=['Captain','Officer','Member'].map(rank=>[rank+'s',members.filter(m=>memberRank(m,e)===rank).length]);
+       data.push(['Missing Roblox',members.filter(m=>!roblox(i.guild.id,e,m.id)).length],['Missing timezone',members.filter(m=>!timezone(i.guild.id,e,m.id)).length]);
+       const embed=new EmbedBuilder().setColor(0x9480ed).setTitle(brand.token('chart')+' '+e.d.name+' • '+members.length+' total')
+         .addFields(data.map(([name,n])=>({name,value:String(n),inline:true})));
+       return i.editReply(simple(embed,[row(back(e),btn('missing:'+key(e)+':0','Missing info','info'))]));
+     }
+     return i.editReply(await render(i,e,Number(parts[4])||0,action==='page'?'list':action,query));
+   }
    if(action==='select'){
      const id=i.values[0],member=await i.guild.members.fetch(id).catch(()=>null);
      if(!member||!member.roles.cache.has(e.d.divisionRoleId))return i.reply({content:'This member is no longer in the division.',ephemeral:true});
-     return i.reply({content:'**Manage division member**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not set')+'**\nTimezone: **'+(timezone(i.guild.id,e,id)||'Not set')+'**\nDivision: **'+e.d.name+'**',components:[new ActionRowBuilder().addComponents(
-       new ButtonBuilder().setCustomId('mg:nickname:'+key(e)+':'+id).setLabel('Set Roblox Username').setStyle(ButtonStyle.Primary),
-       new ButtonBuilder().setCustomId('mg:timezone:'+key(e)+':'+id).setLabel('Set Timezone').setStyle(ButtonStyle.Secondary),
-       new ButtonBuilder().setCustomId('mg:remove:'+key(e)+':'+id).setLabel('Remove from Division').setStyle(ButtonStyle.Danger).setDisabled(!canRemove(i,e,member)),
-       new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setStyle(ButtonStyle.Secondary)
+     return i.reply({content:brand.token('user')+' **Manage division member**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not set')+'**\nTimezone: **'+(timezone(i.guild.id,e,id)||'Not set')+'**\nDivision: **'+e.d.name+'**',components:[new ActionRowBuilder().addComponents(
+       new ButtonBuilder().setCustomId('mg:nickname:'+key(e)+':'+id).setLabel('Set Roblox Username').setEmoji(brand.icon('game')).setStyle(ButtonStyle.Primary),
+       new ButtonBuilder().setCustomId('mg:timezone:'+key(e)+':'+id).setLabel('Set Timezone').setEmoji(brand.icon('clock')).setStyle(ButtonStyle.Secondary),
+       new ButtonBuilder().setCustomId('mg:remove:'+key(e)+':'+id).setLabel('Remove from Division').setEmoji(brand.icon('cross')).setStyle(ButtonStyle.Danger).setDisabled(!canRemove(i,e,member)),
+       new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setEmoji(brand.icon('back')).setStyle(ButtonStyle.Secondary)
      )],ephemeral:true,allowedMentions:{parse:[]}});
    }
    if(action==='nickname'){
@@ -237,9 +271,9 @@ module.exports=({client,cfg,db})=>{
      const token=Math.random().toString(36).slice(2,10);
      for(const [k,v] of pendingRemovals)if(v.expires<Date.now())pendingRemovals.delete(k);
      pendingRemovals.set(token,{guildId:i.guild.id,actor:i.user.id,game:e.gameKey,division:e.divisionKey,id,reason,expires:Date.now()+5*60*1000});
-     return i.reply({content:'**Confirm division removal**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not recorded')+'**\nDivision: **'+e.d.name+'**\nReason: **'+reason+'**\n\nThis removes their division role, not their Discord server membership. A DM notification will be attempted.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('mg:confirm:'+token).setLabel('Confirm Removal').setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setStyle(ButtonStyle.Secondary))],ephemeral:true,allowedMentions:{parse:[]}});
+     return i.reply({content:'**Confirm division removal**\nMember: <@'+id+'>\nRoblox: **'+(roblox(i.guild.id,e,id)||'Not recorded')+'**\nDivision: **'+e.d.name+'**\nReason: **'+reason+'**\n\nThis removes their division role, not their Discord server membership. A DM notification will be attempted.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('mg:confirm:'+token).setLabel('Confirm Removal').setEmoji(brand.icon('cross')).setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId('mg:cancel:'+key(e)+':'+id).setLabel('Cancel').setEmoji(brand.icon('back')).setStyle(ButtonStyle.Secondary))],ephemeral:true,allowedMentions:{parse:[]}});
    }
-   if(action==='cancel')return i.update({content:'Removal cancelled.',components:[]});
+   if(action==='cancel')return i.update({content:'Cancelled.',components:[]});
    return false;
  }
  return {handle,ensureRoster};

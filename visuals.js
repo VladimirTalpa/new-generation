@@ -187,4 +187,4 @@ const art = async (kind, details={}) => {
   }
   return sharp(Buffer.from(svg)).png().toBuffer();
 };
-module.exports={art};
+module.exports={art,textPath};

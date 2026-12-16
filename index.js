@@ -44,6 +44,8 @@ async function clearApplicantRole(a){
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent]});
 const setup=require('./setup');
 const configure=setup.setup(db,cfg.games);
+const guilds=require('./guilds');
+const createGuild=guilds.register({cfg,db});
 const guildManager=require('./manageguild')({client,cfg,db});
 const statistics=require('./statistics')({cfg,db,ensureRoster:guildManager.ensureRoster});
 const get=id=>db.prepare('SELECT * FROM applications WHERE id=?').get(id), pics=id=>db.prepare('SELECT * FROM images WHERE application_id=?').all(id),game=a=>cfg.games[a.game],div=a=>game(a).divisions[a.division];
@@ -67,7 +69,7 @@ const button=(id,label,style=ButtonStyle.Secondary)=>{const custom=brandEmojis.b
 const say=brandEmojis.replace;
 const row=(...xs)=>new ActionRowBuilder().addComponents(...xs);
 const channelUrl=(guildId,channelId)=>'https://discord.com/channels/'+guildId+'/'+channelId;
-const channelLinkReply=(guildId,channelId,message,label)=>({content:message+'\n[Open channel]('+channelUrl(guildId,channelId)+')',components:[row(new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(channelUrl(guildId,channelId)))],allowedMentions:{parse:[]}});
+const channelLinkReply=(guildId,channelId,message,label)=>({content:message+'\n[Open channel]('+channelUrl(guildId,channelId)+')',components:[row(new ButtonBuilder().setLabel(label).setEmoji(brandEmojis.icon('arrow')).setStyle(ButtonStyle.Link).setURL(channelUrl(guildId,channelId)))],allowedMentions:{parse:[]}});
 const embed=a=>new BrandEmbed().setColor(a.status==='accepted'?0x42c889:a.status==='rejected'||a.status==='closed'?0xed6071:a.status==='review'?0xe9bb3e:0x4c9fff).setTitle('📋 MOHGS Application #'+a.id).addFields({name:'👤 Player',value:'<@'+a.user_id+'>',inline:true},{name:'🎮 Roblox',value:a.username||'—',inline:true},...(a.game==='linkStart'?[]:[{name:'🕒 Timezone',value:a.timezone||'Not set',inline:true}]),{name:'🕹️ Game',value:game(a).name,inline:true},{name:'🛡️ Division',value:applicationDivision(a),inline:true},{name:'📌 Status',value:a.status.toUpperCase(),inline:true},...applicationFields(a)).setTimestamp(a.created_at);
 const panelEmbed=()=>new BrandEmbed().setColor(0xB266F2).setTitle(brandEmojis.token('spark')+' MOHGS | Guild Recruitment').setDescription('🎟️ **Guild applications**\nApply to a guild or view the recruitment requirements.').setImage('attachment://mohgs-recruitment.gif').setFooter({text:'Hosted by Daenerys'});
 const available=i=>gamesFor(cfg.games,i.member.roles.cache);
@@ -188,16 +190,17 @@ async function sendDecisionLog(a){
  if(!a.decision_log_pending)return true;
  try{const log=await client.channels.fetch(game(a).logsChannelId);await log.send({embeds:[embed(a).setTitle('Application '+a.status.toUpperCase()).addFields({name:'Reviewed by',value:a.captain_id?'<@'+a.captain_id+'>':'Automatic'},{name:'Reason',value:(a.reason||'—').slice(0,1024)})],files:[new AttachmentBuilder(Buffer.from(a.decision_transcript||'Application #'+a.id),{name:'application-'+a.id+'.txt'})],allowedMentions:{parse:[]}});db.prepare('UPDATE applications SET decision_log_pending=0,decision_transcript=NULL WHERE id=?').run(a.id);return true;}catch(e){console.warn('Decision log queued for retry:',a.id,e.message);return false;}
 }
+const admissionRoles=a=>[...new Set([div(a).divisionRoleId,div(a).memberRoleId].filter(Boolean))];
 const manualAdmission=a=>a.game==='linkStart'&&!div(a).divisionRoleId&&!div(a).memberRoleId;
 async function resolve(a,status,reason,actor){
  const transcript=await collectTranscript(a,status,reason,actor);
  if(status==='accepted'&&!manualAdmission(a)){
   const guild=await client.guilds.fetch(a.guild_id);
   const member=await guild.members.fetch({user:a.user_id,force:true});
-  const ids=[...new Set([div(a).divisionRoleId,div(a).memberRoleId])];
-  if(ids.length!==2||ids.some(id=>!id))throw Error('Configure both division roles first.');
+  const ids=admissionRoles(a);
+  if(!div(a).divisionRoleId||(a.game!=='linkStart'&&ids.length!==2))throw Error('Check the division role configuration.');
   const roles=await guild.roles.fetch();
-  if(!member.manageable||ids.some(id=>!roles.get(id)?.editable))throw Error('Cannot assign both roles. Check bot permissions and role hierarchy.');
+  if(!member.manageable||ids.some(id=>!roles.get(id)?.editable))throw Error('Cannot assign roles. Check bot permissions and role hierarchy.');
   await member.roles.add(ids,'Guild admission by '+actor.id);
  }
  const changed=db.prepare("UPDATE applications SET status=?,reason=?,captain_id=?,division=?,review_sync_pending=1,decision_log_pending=1,decision_transcript=? WHERE id=? AND status='review'").run(status,reason||'',actor.id,a.division,transcript,a.id);
@@ -240,6 +243,7 @@ client.on('messageCreate',async m=>{try{if(!m.guild||m.guild.id!==cfg.guildId||m
  }catch(err){console.error('Screenshot message handler failed:',err);}
 });
 client.on('interactionCreate',async i=>{let lockedId=null,lockedUser=null;try{if(!i.inGuild()||i.guildId!==cfg.guildId){if(i.isRepliable())await i.reply({content:'This bot is available only on the MOHGS Discord server.',ephemeral:true}).catch(()=>{});return;}
+if((i.isChatInputCommand()&&i.commandName==='createguild')||i.customId?.startsWith('create:'))return await createGuild(i);
 if(i.isChatInputCommand()&&i.commandName==='recruitmentsetup')return await configure(i);
 if((i.isChatInputCommand()&&['guildmanagement','guildsetroblox','guildsettimezone','guildprofile'].includes(i.commandName))||i.customId?.startsWith('mg:')){await guildManager.handle(i);return;}
 if(i.isChatInputCommand()&&i.commandName==='statistic'){await statistics.show(i);return;}
@@ -321,22 +325,29 @@ if(action==='watch'){
 if(action==='open'){if(a.status!=='pending')return i.reply({content:'This application is already being reviewed or is no longer active.',ephemeral:true});await i.deferReply({ephemeral:true});const category=await i.guild.channels.fetch(cfg.ticketCategoryId).catch(()=>null);if(!category||category.type!==ChannelType.GuildCategory)throw Error('Configured ticket category is missing or is not a category');let ch;try{ch=await i.guild.channels.create({name:'ticket-'+id,type:ChannelType.GuildText,parent:category.id,permissionOverwrites:[{id:i.guild.roles.everyone.id,type:0,deny:[PermissionFlagsBits.ViewChannel]},{id:a.user_id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...(await staffOverwrites(i.guild,a)),{id:i.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:client.user.id,type:1,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.SendMessages]}]});await ch.send({content:'<@'+a.user_id+'> <@'+i.user.id+'>',embeds:[embed({...a,status:'review'})],components:[row(button('accept:'+id,'Accept & Assign Roles',ButtonStyle.Success),button('reject:'+id,'Reject',ButtonStyle.Danger),button('transfer:'+id,'Transfer').setDisabled(Object.entries(game(a).divisions).filter(([key,d])=>key!==a.division&&!d.assignmentOnly&&!isFull(a.game,key)).length===0),button('close:'+id,'Close'))]});db.prepare("UPDATE applications SET status='review',ticket_id=?,captain_id=?,ticket_opened_at=?,ticket_warned_at=NULL,captain_reminded_at=NULL WHERE id=?").run(ch.id,i.user.id,Date.now(),id);}catch(e){await deleteQueuedChannel(ch?.id);throw e;}await refresh(get(id));const ticketShots=screenshotPayload(id);for(let n=0;n<ticketShots.files.length;n++)await ch.send({embeds:[ticketShots.embeds[n]],files:[ticketShots.files[n]],allowedMentions:{parse:[]}}).catch(e=>console.warn('Ticket screenshot failed:',id,e.message));return i.editReply(channelLinkReply(i.guildId,ch.id,'**Review ticket opened.**\nYou can now review the application.','Go to Ticket'));}
 if(a.status!=='review'||i.channelId!==a.ticket_id)return i.reply({content:'This review ticket is no longer active.',ephemeral:true});
 // All authorized division reviewers can resolve the shared ticket.
-if(action==='accept'){
- if(a.game==='linkStart')return i.reply({content:'Accept <@'+a.user_id+'> into Link Start?'+(manualAdmission(a)?' No roles will be assigned automatically.':''),components:[row(button('confirm:'+a.id+':main','Confirm admission',ButtonStyle.Success))],ephemeral:true,allowedMentions:{parse:[]}});
- const choices=Object.entries(game(a).divisions).map(([value,d])=>({label:d.name,value,description:'Assign division role and guild member role'}));
- return i.reply({content:'**Accept application**\nSelect the destination division. The applicant will receive both the division role and the guild member role.',components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('assign:'+id).setPlaceholder('Select destination division').addOptions(choices))],ephemeral:true});
+if(action==='accept'||action==='dest'){
+ const choices=Object.entries(game(a).divisions).filter(([,d])=>d.divisionRoleId||a.game!=='linkStart');
+ if(!choices.length&&a.game==='linkStart')return i.reply({content:'Accept <@'+a.user_id+'> into Link Start? No roles will be assigned automatically.',components:[row(button('confirm:'+a.id+':main','Confirm admission',ButtonStyle.Success))],ephemeral:true,allowedMentions:{parse:[]}});
+ const page=action==='accept'?0:Number(parts[2]);
+ const components=[row(new StringSelectMenuBuilder().setCustomId('assign:'+id).setPlaceholder('Select destination division')
+  .addOptions(choices.slice(page*25,page*25+25).map(([value,d])=>({label:d.name,value,emoji:brandEmojis.icon('shield')}))))];
+ if(choices.length>25)components.push(row(button('dest:'+id+':'+(page-1),'Previous').setDisabled(!page),button('dest:'+id+':'+(page+1),'Next').setDisabled((page+1)*25>=choices.length)));
+ const payload={content:'**Accept application**\nChoose the guild to assign.',components};
+ return action==='accept'?i.reply({...payload,ephemeral:true}):i.update(payload);
 }
 if(action==='assign'){
  const next=i.values[0],selected=game(a).divisions[next];
  if(!selected)return i.reply({content:'Invalid division selection.',ephemeral:true});
- return i.update({content:'**Confirm admission**\nDivision: **'+selected.name+'**\nRoles: <@&'+selected.divisionRoleId+'> and <@&'+selected.memberRoleId+'>',components:[row(button('confirm:'+id+':'+next,'Confirm admission',ButtonStyle.Success),button('accept:'+id,'Change division'))],allowedMentions:{parse:[]}});
+ const roles=admissionRoles({...a,division:next}).map(id=>'<@&'+id+'>').join(' ');
+ return i.update({content:'**Confirm admission**\nGuild: **'+selected.name+'**\nRoles: '+roles,components:[row(button('confirm:'+id+':'+next,'Confirm admission',ButtonStyle.Success),button('accept:'+id,'Change division'))],allowedMentions:{parse:[]}});
 }
 if(action==='confirm'){
  const next=parts[2],selected=game(a).divisions[next];
- if(!selected)return i.reply({content:'Please select a division using Accept & Assign Roles first.',ephemeral:true});
+ if(!selected)return i.reply({content:'Please select a division first.',ephemeral:true});
  await i.deferReply({ephemeral:true});
- const logged=await resolve({...a,division:next},'accepted','',i.user);
- return i.editReply('Accepted into **'+selected.name+'**. '+(manualAdmission(a)?'No roles assigned. ':'Both roles have been assigned. ')+(logged?'Logged.':'Log queued for retry.'));
+ const target={...a,division:next};
+ const logged=await resolve(target,'accepted','',i.user);
+ return i.editReply('Accepted into **'+selected.name+'**. '+(manualAdmission(target)?'No roles assigned. ':'Roles assigned. ')+(logged?'Logged.':'Log queued for retry.'));
 }
 if(action==='reject'||action==='close'){const modal=new ModalBuilder().setCustomId('reason:'+action+':'+id).setTitle('Ticket Decision');modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('why').setLabel('Reason').setMaxLength(1000).setRequired(true).setStyle(TextInputStyle.Paragraph)));return i.showModal(modal);}
 if(action==='reason'){await i.deferReply({ephemeral:true});const logged=await resolve(a,parts[1]==='reject'?'rejected':'closed',i.fields.getTextInputValue('why').slice(0,1000),i.user);return i.editReply(logged?'Resolved and logged.':'Resolved. Log queued for retry.');}
@@ -442,7 +453,23 @@ async function remindOpenTickets(){
  }catch(e){console.warn('Captain reminder failed:',a.id,e.message);}}
 }
 client.on('guildCreate',async guild=>{try{if(guild.id!==cfg.guildId){console.warn('Leaving unauthorized server:',guild.id);await guild.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}catch(err){console.error('guildCreate handler failed:',err);}});
-client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}setInterval(()=>cleanupApplications().catch(console.error),60*1000);cleanupApplications().then(refreshExistingReviewButtons).catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);setInterval(()=>{try{db.pragma('optimize');db.pragma('wal_checkpoint(PASSIVE)');}catch(e){console.warn('SQLite maintenance:',e.message);}},24*60*60*1000);const guild=await client.guilds.fetch(cfg.guildId);await brandEmojis.install(guild);await guild.commands.set([setup.command,{name:'createguildapp',description:'Post a guild application panel in this channel',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'panel',description:'Post recruitment panel (legacy)',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'guildmanagement',description:'Manage members of your assigned guild division'},
+async function refreshPanels(guild){
+ const targets=new Set([cfg.applicationChannelId,RECRUITMENT_LINK.split('/').pop()]);
+ for(const channelId of targets){
+  try{
+   const channel=await guild.channels.fetch(channelId);
+   const messages=await channel.messages.fetch({limit:50});
+   for(const msg of messages.values()){
+    if(msg.author.id!==client.user.id||msg.components.length!==1)continue;
+    if(msg.components[0].components.map(c=>c.customId).join(',')!=='apply,guildinfo')continue;
+    if(msg.components[0].components[0].emoji?.name==='dt_gem_ticket'||brandEmojis.ready()!==18)continue;
+    const embeds=msg.embeds.map(e=>EmbedBuilder.from(e).setTitle(panelEmbed().data.title));
+    await msg.edit({embeds,components:[row(button('apply','🎟️ Apply',ButtonStyle.Primary),button('guildinfo','📋 Requirements'))]});
+   }
+  }catch(e){console.warn('Panel refresh skipped:',channelId,e.message);}
+ }
+}
+client.once('ready',async()=>{try{console.log('Ready: '+client.user.tag);for(const [,g] of client.guilds.cache){if(g.id!==cfg.guildId){console.warn('Leaving unauthorized server:',g.id);await g.leave().catch(e=>console.error('Failed to leave unauthorized server',e));}}setInterval(()=>cleanupApplications().catch(console.error),60*1000);const cleaned=cleanupApplications().catch(console.error);setInterval(()=>remindOpenTickets().catch(console.error),60*1000);setInterval(()=>{try{db.pragma('optimize');db.pragma('wal_checkpoint(PASSIVE)');}catch(e){console.warn('SQLite maintenance:',e.message);}},24*60*60*1000);const guild=await client.guilds.fetch(cfg.guildId);Promise.all([cleaned,brandEmojis.install(guild)]).then(()=>Promise.all([refreshPanels(guild),refreshExistingReviewButtons()])).catch(console.error);await guild.commands.set([guilds.command,setup.command,{name:'createguildapp',description:'Post a guild application panel in this channel',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'panel',description:'Post recruitment panel (legacy)',default_member_permissions:PermissionFlagsBits.Administrator.toString()},{name:'guildmanagement',description:'Manage members of your assigned guild division'},
 {name:'guildprofile',description:'View an illustrated MOHGS division member profile',options:[{name:'member',description:'Member to view (defaults to yourself)',type:6,required:false},{name:'game',description:'Show profile for a specific game',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},
 {name:'guildsetroblox',description:'Set your Roblox username in your division roster',options:[{name:'username',description:'Your Roblox username',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},
 {name:'guildsettimezone',description:'Set your GMT timezone in your division roster',options:[{name:'timezone',description:'Example: GMT+3 or GMT-5:30',type:3,required:true},{name:'game',description:'Only update this game (optional if you belong to multiple games)',type:3,required:false,choices:Object.entries(cfg.games).map(([value,g])=>({name:g.name,value}))}]},{name:'statistic',description:'View illustrated recruitment and guild statistics'} ]);}catch(err){console.error('Bot initialization failed:',err);}});

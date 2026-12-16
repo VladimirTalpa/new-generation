@@ -23,7 +23,7 @@ const count=(rows,status)=>rows.filter(r=>r.status===status).length;
 const fmt=n=>Number(n||0).toLocaleString('en-US');
 const bar=(value,max)=>'▰'.repeat(Math.max(0,Math.min(10,Math.round(10*value/Math.max(1,max)))))+'▱'.repeat(10-Math.max(0,Math.min(10,Math.round(10*value/Math.max(1,max)))));
 module.exports=({cfg,db,ensureRoster})=>{
- const entries=Object.entries(cfg.games).flatMap(([key,g])=>Object.entries(g.divisions).map(([division,d])=>({key,g,division,d})));
+ const entries=()=>Object.entries(cfg.games).flatMap(([key,g])=>Object.entries(g.divisions).map(([division,d])=>({key,g,division,d})));
  async function show(i){
    await i.deferReply({ephemeral:true});
    const rows=db.prepare('SELECT * FROM applications WHERE guild_id=?').all(i.guild.id);
@@ -35,7 +35,7 @@ module.exports=({cfg,db,ensureRoster})=>{
    // Only configured division roles count as current membership. This excludes users who lost their role.
    try{await ensureRoster(i.guild);}catch(e){console.warn('Statistics member fetch failed:',e.message);}
    const members=[...i.guild.members.cache.values()].filter(m=>!m.user.bot);
-   const divisions=entries.map(e=>({...e,members:members.filter(m=>m.roles.cache.has(e.d.divisionRoleId)).length}));
+   const divisions=entries().map(e=>({...e,members:members.filter(m=>m.roles.cache.has(e.d.divisionRoleId)).length}));
    const uniqueMembers=new Set(divisions.flatMap(e=>members.filter(m=>m.roles.cache.has(e.d.divisionRoleId)).map(m=>m.id))).size;
    const totalDivisionSlots=divisions.reduce((n,e)=>n+e.members,0);
    const staffRows=rows.filter(r=>r.captain_id&&['accepted','rejected','closed'].includes(r.status)&&!['Application expired after 24 hours','No review within 24 hours','Automatically closed after 24 hours','Ticket channel missing'].includes(r.reason));
@@ -48,7 +48,7 @@ module.exports=({cfg,db,ensureRoster})=>{
    const shots=db.prepare('SELECT COALESCE(SUM(COALESCE(a.screenshot_count,(SELECT COUNT(*) FROM images WHERE application_id=a.id))),0) AS total FROM applications a WHERE a.guild_id=?').get(i.guild.id).total;
    const stats={total:rows.length,accepted,rejected,pending,review,closed,rate,week:week.length,month:month.length,monthAccepted:count(month,'accepted'),monthRejected:count(month,'rejected'),recentRate,uniqueMembers,totalDivisionSlots,shots};
    const picture=await illustration(stats,topStaff,recentResolved.length);
-   const embed=new EmbedBuilder().setColor(0xc66af1)
+   const embed=new EmbedBuilder().setColor(0xc66af1).setTitle(require('./brand-emojis').token('chart')+' Guild statistics')
      .setImage('attachment://mohgs-statistics.png')
      .setFooter({text:'Hosted by Daenerys'})
      .setTimestamp();

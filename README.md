@@ -12,7 +12,10 @@ Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and *
 - Rejection reason and DM notifications
 - SQLite application history and text transcripts in logs
 - Duplicate active application prevention; 1-hour draft expiration and 24-hour submitted application expiration
-- Divisions managed directly in `config.js`
+- Private illustrated `/guildmanagement` with roster, search, incomplete profiles and statistics
+- Captains use `/createguild` to register a guild for their game. The bot creates a zero-permission role named “Game • Guild”. The creator retains management access while holding that game’s captain role. Other staff need the division role and the appropriate game staff role.
+- New divisions appear in the acceptance menu. Players continue to select broad recruitment categories. Link Start uses the new division role alone until a shared member role is configured.
+- Static divisions live in `config.js`. Captain-created divisions persist in the SQLite divisions table. Back up the data volume before moving the bot.
 
 ## Installation
 1. Install **Node.js 20+** and run `npm install`.
