@@ -8,7 +8,7 @@ Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and *
 - Private screenshot upload for AA and ACX. Link Start opens a ticket directly after five answers.
 - Separate application review channels and acceptance/rejection logs for each game
 - Private tickets for captains and officers. Transfer is available when another division is open.
-- Accept assigns **numbered division role + division member role** without removing existing roles
+- Accept assigns the selected guild role and the shared member role when configured. Existing roles are preserved.
 - Rejection reason and DM notifications
 - SQLite application history and text transcripts in logs
 - Duplicate active application prevention; 1-hour draft expiration and 24-hour submitted application expiration
@@ -27,7 +27,7 @@ Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and *
 
 ## Game roles and Link Start
 
-Game roles, Link Start captain, review and log channels are already configured in config.js. Link Start admissions are recorded without role changes until both membership roles are configured. To add the optional roles, run /recruitmentsetup as an administrator. Choose the three public game roles, four separate Link Start roles (captain, officer, division and member), and two private text channels (review and logs). Give captains and officers access to review. Keep both channels hidden from applicants. The bot needs to assign the division and member roles. Settings persist in SQLite and take precedence over config.js. Existing panels keep working.
+Game roles, Link Start captain, review and log channels are already configured in config.js. Link Start admissions assign MOHGS Main Guild by default. ACX applicants choose Main, Competitive or Casual. Anime Adventures applicants choose Main or Divisions. To add the optional roles, run /recruitmentsetup as an administrator. Choose the three public game roles, four separate Link Start roles (captain, officer, division and member), and two private text channels (review and logs). Give captains and officers access to review. Keep both channels hidden from applicants. The bot needs to assign the division and member roles. Settings persist in SQLite and take precedence over config.js. Existing panels keep working.
 
 The bot checks the configured game role IDs on each application step.
 

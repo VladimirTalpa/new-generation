@@ -50,7 +50,7 @@ const guildManager=require('./manageguild')({client,cfg,db});
 const statistics=require('./statistics')({cfg,db,ensureRoster:guildManager.ensureRoster});
 const get=id=>db.prepare('SELECT * FROM applications WHERE id=?').get(id), pics=id=>db.prepare('SELECT * FROM images WHERE application_id=?').all(id),game=a=>cfg.games[a.game],div=a=>game(a).divisions[a.division];
 const publicName=d=>d.publicName||d.name;
-const applicationDivision=a=>['draft','pending','review'].includes(a.status)?publicName(div(a)):div(a).name;
+const applicationDivision=a=>a.game!=='linkStart'&&['draft','pending','review'].includes(a.status)?publicName(div(a)):div(a).name;
 const eventParticipation=a=>a.guild_events_participated===0?'No':a.guild_events_participated===1||a.crusader_hunt!=null||a.sentry_onslaught!=null?'Yes':'Not recorded';
 const applicationFields=a=>{
  if(a.game==='linkStart')return questions.slice(1).map(([key,name])=>({name,value:a[key]||'—',inline:true}));
@@ -191,10 +191,9 @@ async function sendDecisionLog(a){
  try{const log=await client.channels.fetch(game(a).logsChannelId);await log.send({embeds:[embed(a).setTitle('Application '+a.status.toUpperCase()).addFields({name:'Reviewed by',value:a.captain_id?'<@'+a.captain_id+'>':'Automatic'},{name:'Reason',value:(a.reason||'—').slice(0,1024)})],files:[new AttachmentBuilder(Buffer.from(a.decision_transcript||'Application #'+a.id),{name:'application-'+a.id+'.txt'})],allowedMentions:{parse:[]}});db.prepare('UPDATE applications SET decision_log_pending=0,decision_transcript=NULL WHERE id=?').run(a.id);return true;}catch(e){console.warn('Decision log queued for retry:',a.id,e.message);return false;}
 }
 const admissionRoles=a=>[...new Set([div(a).divisionRoleId,div(a).memberRoleId].filter(Boolean))];
-const manualAdmission=a=>a.game==='linkStart'&&!div(a).divisionRoleId&&!div(a).memberRoleId;
 async function resolve(a,status,reason,actor){
  const transcript=await collectTranscript(a,status,reason,actor);
- if(status==='accepted'&&!manualAdmission(a)){
+ if(status==='accepted'){
   const guild=await client.guilds.fetch(a.guild_id);
   const member=await guild.members.fetch({user:a.user_id,force:true});
   const ids=admissionRoles(a);
@@ -326,11 +325,11 @@ if(action==='open'){if(a.status!=='pending')return i.reply({content:'This applic
 if(a.status!=='review'||i.channelId!==a.ticket_id)return i.reply({content:'This review ticket is no longer active.',ephemeral:true});
 // All authorized division reviewers can resolve the shared ticket.
 if(action==='accept'||action==='dest'){
- const choices=Object.entries(game(a).divisions).filter(([,d])=>d.divisionRoleId||a.game!=='linkStart');
- if(!choices.length&&a.game==='linkStart')return i.reply({content:'Accept <@'+a.user_id+'> into Link Start? No roles will be assigned automatically.',components:[row(button('confirm:'+a.id+':main','Confirm admission',ButtonStyle.Success))],ephemeral:true,allowedMentions:{parse:[]}});
+ const choices=Object.entries(game(a).divisions).filter(([,d])=>d.divisionRoleId);
+ if(!choices.length)return i.reply({content:'No division roles configured. Contact an administrator.',ephemeral:true});
  const page=action==='accept'?0:Number(parts[2]);
  const components=[row(new StringSelectMenuBuilder().setCustomId('assign:'+id).setPlaceholder('Select destination division')
-  .addOptions(choices.slice(page*25,page*25+25).map(([value,d])=>({label:d.name,value,emoji:brandEmojis.icon('shield')}))))];
+  .addOptions(choices.slice(page*25,page*25+25).map(([value,d])=>({label:d.name,value,description:d.section||'Custom guild',emoji:brandEmojis.icon('shield')}))))];
  if(choices.length>25)components.push(row(button('dest:'+id+':'+(page-1),'Previous').setDisabled(!page),button('dest:'+id+':'+(page+1),'Next').setDisabled((page+1)*25>=choices.length)));
  const payload={content:'**Accept application**\nChoose the guild to assign.',components};
  return action==='accept'?i.reply({...payload,ephemeral:true}):i.update(payload);
@@ -347,7 +346,7 @@ if(action==='confirm'){
  await i.deferReply({ephemeral:true});
  const target={...a,division:next};
  const logged=await resolve(target,'accepted','',i.user);
- return i.editReply('Accepted into **'+selected.name+'**. '+(manualAdmission(target)?'No roles assigned. ':'Roles assigned. ')+(logged?'Logged.':'Log queued for retry.'));
+ return i.editReply('Accepted into **'+selected.name+'**. '+(admissionRoles(target).length===1?'Role assigned. ':'Roles assigned. ')+(logged?'Logged.':'Log queued for retry.'));
 }
 if(action==='reject'||action==='close'){const modal=new ModalBuilder().setCustomId('reason:'+action+':'+id).setTitle('Ticket Decision');modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('why').setLabel('Reason').setMaxLength(1000).setRequired(true).setStyle(TextInputStyle.Paragraph)));return i.showModal(modal);}
 if(action==='reason'){await i.deferReply({ephemeral:true});const logged=await resolve(a,parts[1]==='reject'?'rejected':'closed',i.fields.getTextInputValue('why').slice(0,1000),i.user);return i.editReply(logged?'Resolved and logged.':'Resolved. Log queued for retry.');}

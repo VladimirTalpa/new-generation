@@ -70,7 +70,7 @@ module.exports=({client,cfg,db})=>{
    if(allowed.length===1)return home(i,allowed[0]);
    page=Math.min(page,Math.ceil(allowed.length/25)-1);
    const components=[row(new StringSelectMenuBuilder().setCustomId('mg:division').setPlaceholder('Choose your guild')
-    .addOptions(allowed.slice(page*25,page*25+25).map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),value:key(e)}))))];
+    .addOptions(allowed.slice(page*25,page*25+25).map(e=>({label:(e.g.name+' • '+e.d.name).slice(0,100),description:e.d.section||'Custom guild',value:key(e)}))))];
    if(allowed.length>25)components.push(row(btn('picker:'+Math.max(0,page-1),'Previous','back').setDisabled(!page),btn('picker:'+(page+1),'Next','arrow').setDisabled((page+1)*25>=allowed.length)));
    return {...await panel('manage','Your guilds','Choose the roster you want to manage.'),content:'',components};
  }
