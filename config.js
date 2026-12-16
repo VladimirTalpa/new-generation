@@ -7,14 +7,14 @@ module.exports = {
   games: {
     linkStart: {
       name: 'Link Start',
-      roleId: process.env.LS_GAME_ROLE_ID,
-      reviewChannelId: process.env.LS_REVIEW_CHANNEL_ID,
-      logsChannelId: process.env.LS_LOGS_CHANNEL_ID,
+      roleId: '1582664700024463420',
+      reviewChannelId: '1582673393159905451',
+      logsChannelId: '1582673500794261504',
       officerRoleId: process.env.LS_OFFICER_ROLE_ID,
       divisions: {
         main: {
           name: 'Link Start Guild',
-          captainRoleId: process.env.LS_CAPTAIN_ROLE_ID,
+          captainRoleId: '1582673181615984752',
           officerRoleId: process.env.LS_OFFICER_ROLE_ID,
           divisionRoleId: process.env.LS_DIVISION_ROLE_ID,
           memberRoleId: process.env.LS_MEMBER_ROLE_ID
@@ -23,7 +23,7 @@ module.exports = {
     },
     animeAdventures: {
       name: 'Anime Adventures',
-      roleId: process.env.AA_GAME_ROLE_ID, aliases: ['AA'],
+      roleId: '1567572521782480977', aliases: ['AA'],
       reviewChannelId: '1572875096937336842',
       logsChannelId: '1572875367679533106',
       officerRoleId: '1566616473269706932',
@@ -40,7 +40,7 @@ module.exports = {
     },
     animeCrusadersX: {
       name: 'Anime Crusaders X',
-      roleId: process.env.ACX_GAME_ROLE_ID, aliases: ['ACX','Anime Crusaders'],
+      roleId: '1571768396897456220', aliases: ['ACX','Anime Crusaders'],
       reviewChannelId: '1572875165036183593',
       logsChannelId: '1572875327187722341',
       officerRoleId: '1572467415575695421',

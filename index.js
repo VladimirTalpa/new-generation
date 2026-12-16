@@ -84,7 +84,7 @@ function chooseGame(i,key,initial){
  const game=cfg.games[key];
  if(key==='linkStart'){
   const d=game.divisions.main;
-  if(![game.reviewChannelId,game.logsChannelId,d.captainRoleId,d.officerRoleId,d.divisionRoleId,d.memberRoleId].every(Boolean))
+  if(![game.reviewChannelId,game.logsChannelId,d.captainRoleId].every(Boolean))
    return respond({content:'Link Start applications are not configured yet. Please contact a server administrator.',components:[]});
   const modal=new ModalBuilder().setCustomId('linkApply').setTitle('Link Start • Guild Application');
   for(const [id,label,max] of questions)modal.addComponents(row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setMaxLength(max).setRequired(true)));
@@ -100,8 +100,7 @@ async function createLinkTicket(i,values){
   guild.roles.fetch()
  ]);
  if(category?.type!==ChannelType.GuildCategory||!review?.send||!logs?.send||
-    ![d.captainRoleId,d.officerRoleId,d.divisionRoleId,d.memberRoleId].every(id=>id!==guild.id&&roles.has(id))||
-    !roles.get(d.divisionRoleId).editable||!roles.get(d.memberRoleId).editable)
+    !d.captainRoleId||![d.captainRoleId,d.officerRoleId].filter(Boolean).every(id=>id!==guild.id&&roles.has(id)))
   return i.editReply('Link Start setup is incomplete. Please contact an administrator.');
  const now=Date.now();
  const id=db.prepare(`INSERT INTO applications(user_id,guild_id,game,division,username,character_name,player_level,lives_left,hero_class,status,created_at,submitted_at,screenshot_count)
@@ -114,7 +113,7 @@ async function createLinkTicket(i,values){
    {id:guild.id,type:0,deny:[PermissionFlagsBits.ViewChannel]},
    {id:i.user.id,type:1,allow},
    {id:client.user.id,type:1,allow:[...allow,PermissionFlagsBits.ManageChannels]},
-   ...[...new Set([d.captainRoleId,d.officerRoleId])].map(id=>({id,type:0,allow}))
+   ...[...new Set([d.captainRoleId,d.officerRoleId].filter(Boolean))].map(id=>({id,type:0,allow}))
   ]});
   db.prepare("UPDATE applications SET status='review',ticket_id=?,ticket_opened_at=?,review_sync_pending=1 WHERE id=?").run(ch.id,now,id);
   await ch.send({content:'<@'+i.user.id+'> Your Link Start application is ready for review.',allowedMentions:{users:[i.user.id]},
@@ -189,9 +188,10 @@ async function sendDecisionLog(a){
  if(!a.decision_log_pending)return true;
  try{const log=await client.channels.fetch(game(a).logsChannelId);await log.send({embeds:[embed(a).setTitle('Application '+a.status.toUpperCase()).addFields({name:'Reviewed by',value:a.captain_id?'<@'+a.captain_id+'>':'Automatic'},{name:'Reason',value:(a.reason||'—').slice(0,1024)})],files:[new AttachmentBuilder(Buffer.from(a.decision_transcript||'Application #'+a.id),{name:'application-'+a.id+'.txt'})],allowedMentions:{parse:[]}});db.prepare('UPDATE applications SET decision_log_pending=0,decision_transcript=NULL WHERE id=?').run(a.id);return true;}catch(e){console.warn('Decision log queued for retry:',a.id,e.message);return false;}
 }
+const manualAdmission=a=>a.game==='linkStart'&&!div(a).divisionRoleId&&!div(a).memberRoleId;
 async function resolve(a,status,reason,actor){
  const transcript=await collectTranscript(a,status,reason,actor);
- if(status==='accepted'){
+ if(status==='accepted'&&!manualAdmission(a)){
   const guild=await client.guilds.fetch(a.guild_id);
   const member=await guild.members.fetch({user:a.user_id,force:true});
   const ids=[...new Set([div(a).divisionRoleId,div(a).memberRoleId])];
@@ -322,7 +322,7 @@ if(action==='open'){if(a.status!=='pending')return i.reply({content:'This applic
 if(a.status!=='review'||i.channelId!==a.ticket_id)return i.reply({content:'This review ticket is no longer active.',ephemeral:true});
 // All authorized division reviewers can resolve the shared ticket.
 if(action==='accept'){
- if(a.game==='linkStart')return i.reply({content:'Accept <@'+a.user_id+'> into Link Start?',components:[row(button('confirm:'+a.id+':main','Confirm admission',ButtonStyle.Success))],ephemeral:true,allowedMentions:{parse:[]}});
+ if(a.game==='linkStart')return i.reply({content:'Accept <@'+a.user_id+'> into Link Start?'+(manualAdmission(a)?' No roles will be assigned automatically.':''),components:[row(button('confirm:'+a.id+':main','Confirm admission',ButtonStyle.Success))],ephemeral:true,allowedMentions:{parse:[]}});
  const choices=Object.entries(game(a).divisions).map(([value,d])=>({label:d.name,value,description:'Assign division role and guild member role'}));
  return i.reply({content:'**Accept application**\nSelect the destination division. The applicant will receive both the division role and the guild member role.',components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('assign:'+id).setPlaceholder('Select destination division').addOptions(choices))],ephemeral:true});
 }
@@ -336,7 +336,7 @@ if(action==='confirm'){
  if(!selected)return i.reply({content:'Please select a division using Accept & Assign Roles first.',ephemeral:true});
  await i.deferReply({ephemeral:true});
  const logged=await resolve({...a,division:next},'accepted','',i.user);
- return i.editReply('Accepted into **'+selected.name+'**. Both roles have been assigned. '+(logged?'Logged.':'Log queued for retry.'));
+ return i.editReply('Accepted into **'+selected.name+'**. '+(manualAdmission(a)?'No roles assigned. ':'Both roles have been assigned. ')+(logged?'Logged.':'Log queued for retry.'));
 }
 if(action==='reject'||action==='close'){const modal=new ModalBuilder().setCustomId('reason:'+action+':'+id).setTitle('Ticket Decision');modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('why').setLabel('Reason').setMaxLength(1000).setRequired(true).setStyle(TextInputStyle.Paragraph)));return i.showModal(modal);}
 if(action==='reason'){await i.deferReply({ephemeral:true});const logged=await resolve(a,parts[1]==='reject'?'rejected':'closed',i.fields.getTextInputValue('why').slice(0,1000),i.user);return i.editReply(logged?'Resolved and logged.':'Resolved. Log queued for retry.');}

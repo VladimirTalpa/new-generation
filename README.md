@@ -24,9 +24,9 @@ Discord recruitment system for **Anime Adventures**, **Anime Crusaders X** and *
 
 ## Game roles and Link Start
 
-Run /recruitmentsetup as an administrator. Choose the three public game roles, four separate Link Start roles (captain, officer, division and member), and two private text channels (review and logs). Give captains and officers access to review. Keep both channels hidden from applicants. The bot needs to assign the division and member roles. Settings persist in SQLite and take precedence over config.js. Existing panels keep working.
+Game roles, Link Start captain, review and log channels are already configured in config.js. Link Start admissions are recorded without role changes until both membership roles are configured. To add the optional roles, run /recruitmentsetup as an administrator. Choose the three public game roles, four separate Link Start roles (captain, officer, division and member), and two private text channels (review and logs). Give captains and officers access to review. Keep both channels hidden from applicants. The bot needs to assign the division and member roles. Settings persist in SQLite and take precedence over config.js. Existing panels keep working.
 
-Before setup, the bot matches game names or AA and ACX aliases, ignoring punctuation and case. Link Start needs its channel and role configuration before it accepts submissions.
+The bot checks the configured game role IDs on each application step.
 
 ## Hosting
 Persist the `data/` directory across deployments; it contains the SQLite database and screenshots. This is particularly important on Railway, where ephemeral storage is not durable.
